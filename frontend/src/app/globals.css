@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+@theme {
+  /* Velvet: the dark surfaces (scale panel, karigar view) */
+  --color-velvet-950: #12142b;
+  --color-velvet-900: #1b1f3b;
+  --color-velvet-700: #343a66;
+  --color-velvet-200: #c9cdea;
+
+  /* Gold: used sparingly, only on weights and the passport score */
+  --color-gold-400: #e0b54a;
+  --color-gold-700: #8a620a;
+
+  /* Light surfaces for the jeweller portal */
+  --color-muslin-50: #f4f5f8;
+  --color-muslin-200: #dfe2ea;
+  --color-ink-900: #171a2b;
+  --color-ink-600: #4a5068;
+
+  /* Meaning colours. Always paired with an icon and a word */
+  --color-verdigris-700: #0b5e49;
+  --color-verdigris-300: #7fd1b5;
+  --color-verdigris-100: #ddf1ea;
+  --color-saffron-700: #9a4a05;
+  --color-saffron-100: #fdf0dc;
+  --color-madder-700: #a3201a;
+  --color-madder-300: #f1a39d;
+  --color-madder-100: #fde7e4;
+
+  --font-ui: var(--font-hanken), var(--font-kn), var(--font-hi), var(--font-te), system-ui, sans-serif;
+}
+
+html {
+  font-family: var(--font-ui);
+  color: var(--color-ink-900);
+  background: var(--color-muslin-50);
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-gold-400);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
