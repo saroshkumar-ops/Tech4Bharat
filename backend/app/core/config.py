@@ -7,7 +7,7 @@ from decimal import Decimal, ROUND_HALF_EVEN
 from functools import lru_cache
 from typing import Any
 
-from pydantic import field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,13 +20,20 @@ class Settings(BaseSettings):
     ENV: str = "development"
     SETTLEMENT_TOLERANCE_G: Decimal = Decimal("0.005")
     APP_VERSION: str = "0.1.0"
-    AUTO_SEED: bool = True
+    AUTO_SEED: bool = Field(default=True)
 
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @model_validator(mode="after")
+    def _default_auto_seed_from_env(self) -> Settings:
+        """Default AUTO_SEED to False in production unless explicitly overridden."""
+        if "AUTO_SEED" not in self.model_fields_set:
+            self.AUTO_SEED = self.ENV.strip().lower() != "production"
+        return self
 
     @field_validator("SETTLEMENT_TOLERANCE_G", mode="before")
     @classmethod

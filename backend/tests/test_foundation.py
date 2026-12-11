@@ -370,3 +370,22 @@ def test_global_exception_handlers_return_error_and_detail() -> None:
     assert body["error"] == "http_error"
     assert "detail" in body
 
+
+def test_auto_seed_defaults_off_in_production(monkeypatch: pytest.MonkeyPatch) -> None:
+    """AUTO_SEED defaults to False when ENV=production unless explicitly set."""
+    from app.core.config import Settings
+
+    monkeypatch.delenv("AUTO_SEED", raising=False)
+    monkeypatch.delenv("ENV", raising=False)
+
+    assert Settings(_env_file=None).AUTO_SEED is True
+    assert Settings(_env_file=None, ENV="production").AUTO_SEED is False
+    assert Settings(_env_file=None, ENV="PRODUCTION").AUTO_SEED is False
+    assert Settings(_env_file=None, ENV="production", AUTO_SEED=True).AUTO_SEED is True
+    assert Settings(_env_file=None, ENV="development", AUTO_SEED=False).AUTO_SEED is False
+
+    monkeypatch.setenv("ENV", "production")
+    assert Settings(_env_file=None).AUTO_SEED is False
+    monkeypatch.setenv("AUTO_SEED", "true")
+    assert Settings(_env_file=None).AUTO_SEED is True
+

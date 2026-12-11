@@ -37,6 +37,11 @@ Set `DATABASE_URL` in `.env` (or environment):
 DATABASE_URL=postgresql+psycopg2://user:password@localhost:5432/swarnasetu
 ```
 
+### Auto-Seeding Behavior
+
+- When `AUTO_SEED` is omitted, it defaults to `True` for `ENV != "production"` and `False` when `ENV=production` so demo data never contaminates a production database.
+- Set `AUTO_SEED=true` or `AUTO_SEED=false` explicitly to override this default.
+
 ---
 
 ## Precision & Rounding Rule (Zero-Drift Accounting)
