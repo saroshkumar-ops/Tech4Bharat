@@ -216,6 +216,20 @@ Instead of pre-assigning work to specific people, the build is broken down into 
 - **Scope:** Prepare realistic test assets (digital scale photos like `54.250g`, handwritten order chits), add offline/TTS fallbacks so the live demo cannot crash, and verify the end-to-end 60-second demo flow.
 - **Done When:** Complete demo runs smoothly 3 times in a row without errors, and a backup demo recording is saved.
 
+### Quick Task Mapping Table
+
+| Task | What It Builds | Key Files | Depends On | Done Criteria |
+|---|---|---|---|---|
+| **Task A** | Backend Foundation, Schemas & DB | `backend/app/main.py`, `schemas.py`, `database.py` | — | FastAPI boots (`200 OK`) & seed data loads |
+| **Task B** | Zero-Drift `Decimal` Math & SHA-256 Ledger | `settlement_agent.py`, `security.py`, `test_reconciliation.py` | Task A | `pytest` passes on `0.001g` & `±5mg` edge cases |
+| **Task C** | Multimodal Scale & Chit OCR | `vision_agent.py`, `POST /api/jobs/ocr` | Task A | Scale photo returns accurate weight & purity JSON |
+| **Task D** | Wastage (*Ghat*) Policy Engine | `wastage_agent.py` | Task A | Fair craft bands pass; abnormal wastage flags warning |
+| **Task E** | Vernacular Voice Handshake (KN/HI/TE) | `voice_agent.py` | Task A | Playable Kannada/Hindi/Telugu audio contract |
+| **Task F** | Core Job & Karigar API Routes | `routes_jobs.py`, `routes_karigars.py` | Tasks A–E | Full Issue → Confirm → Return lifecycle works via API |
+| **Task G** | Frontend Shell & Jeweller Portal | `page.tsx`, `jeweller/page.tsx`, `ScaleScanner.tsx`, `ReconciliationCard.tsx`, `api.ts` | Task F (or mocks) | Jeweller can scan, issue, and reconcile returns |
+| **Task H** | Karigar Mobile View & KariKosh UI | `karigar/page.tsx`, `AudioContract.tsx`, `KariKoshCard.tsx` | Task F (or mocks) | Karigar hears audio, co-signs, sees KariKosh score |
+| **Task I** | Demo Assets, Fallbacks & Verification | Sample scale/chit photos, fallback guards | Tasks G & H | 60-sec demo runs 3× cleanly + backup video saved |
+
 ---
 
 ## 5. Target Timeline (Dec 11 – Dec 15)
