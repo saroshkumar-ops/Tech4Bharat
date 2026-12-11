@@ -110,7 +110,10 @@ def _parse_decimal(
         raise ValueError(f"Value must not exceed {max_value}.")
 
     quantum = Decimal(10) ** -places
-    return dec.quantize(quantum, rounding=ROUND_HALF_EVEN)
+    quantized = dec.quantize(quantum, rounding=ROUND_HALF_EVEN)
+    if strictly_positive and quantized <= Decimal("0"):
+        raise ValueError("Value must be greater than zero at the configured precision.")
+    return quantized
 
 
 def _validate_weight(value: Any) -> Decimal:

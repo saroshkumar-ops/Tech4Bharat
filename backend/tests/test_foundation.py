@@ -713,3 +713,62 @@ def test_validation_error_with_value_error_ctx_returns_422() -> None:
     finally:
         app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", None) != route_path]
 
+
+def test_positive_weight_rejects_values_rounding_to_zero() -> None:
+    """PositiveWeightDecimal rejects sub-milligram inputs that round down to 0.000 under ROUND_HALF_EVEN."""
+    due = datetime.now(timezone.utc) + timedelta(days=2)
+
+    # 0.0004 rounds to 0.000 -> must be rejected
+    with pytest.raises(ValidationError):
+        IssueJobRequest(
+            karigar_id=1,
+            ornament_type="Micro Stud",
+            craft_type=CraftType.CASTING,
+            purity_karat="22K",
+            issued_weight_g="0.0004",  # type: ignore[arg-type]
+            agreed_ghat_pct="2.00",    # type: ignore[arg-type]
+            due_date=due,
+        )
+
+    with pytest.raises(ValidationError):
+        OcrResult(
+            weight_grams="0.0004",  # type: ignore[arg-type]
+            purity_karat="22K",
+            ornament_type="Micro Stud",
+            confidence="0.90",      # type: ignore[arg-type]
+        )
+
+    # 0.0005 rounds half-to-even -> 0.000 -> rejected for strictly_positive
+    with pytest.raises(ValidationError):
+        IssueJobRequest(
+            karigar_id=1,
+            ornament_type="Micro Stud",
+            craft_type=CraftType.CASTING,
+            purity_karat="22K",
+            issued_weight_g="0.0005",  # type: ignore[arg-type]
+            agreed_ghat_pct="2.00",    # type: ignore[arg-type]
+            due_date=due,
+        )
+
+    # Non-negative WeightDecimal rounds 0.0005 -> 0.000 and 0.0015 -> 0.002 (ROUND_HALF_EVEN)
+    ret = ReturnRequest(returned_ornament_g="0.0005", returned_scrap_g="0.0015")  # type: ignore[arg-type]
+    assert ret.returned_ornament_g == Decimal("0.000")
+    assert ret.returned_scrap_g == Decimal("0.002")
+
+    # 0.0006 rounds to 0.001 and 0.001 stays 0.001 -> both accepted
+    ok_round_up = OcrResult(
+        weight_grams="0.0006",  # type: ignore[arg-type]
+        purity_karat="22K",
+        ornament_type="Micro Stud",
+        confidence="0.95",      # type: ignore[arg-type]
+    )
+    assert ok_round_up.weight_grams == Decimal("0.001")
+
+    ok_exact = OcrResult(
+        weight_grams="0.001",   # type: ignore[arg-type]
+        purity_karat="22K",
+        ornament_type="Micro Stud",
+        confidence="0.95",      # type: ignore[arg-type]
+    )
+    assert ok_exact.weight_grams == Decimal("0.001")
+
