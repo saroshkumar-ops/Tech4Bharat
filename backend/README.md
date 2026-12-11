@@ -56,6 +56,29 @@ DATABASE_URL=postgresql+psycopg2://user:password@localhost:5432/swarnasetu
 
 ---
 
+## Settlement & Ledger (Task B)
+
+- **Zero-Drift Reconciliation (`app/agents/settlement_agent.py`):**
+  - Identity: `variance_g = issued_g - (ornament_g + scrap_g + agreed_ghat_g)`, evaluated in both `Decimal` (3 dp) and integer milligrams (`|variance_mg| <= tolerance_mg`).
+  - Sign convention: `variance_g > 0` indicates an unaccounted **deficit** (`DEFICIT`); `variance_g < 0` indicates a **surplus** (`SURPLUS`).
+  - Returns exceeding issued gold by more than `5%` (`ornament_g + scrap_g > issued_g * 1.05`), negative values, or non-`Decimal` inputs raise `SettlementInputError`.
+  - `ghat_fairness_note()` provides neutral transparency whenever actual gold loss differs from the agreed ghat.
+- **Dual-Party Approval State Machine:**
+  - `transition(current_status, action)` enforces the pure lifecycle table and raises `InvalidTransition` on illegal steps.
+  - `apply_approval(job_state, party, now)` records `"jeweller"` or `"karigar"` timestamps; `SETTLED` is reachable **only** when both approvals are present (either on a `BALANCED` return or knowingly accepting a flagged variance).
+- **Tamper-Evident SHA-256 Ledger (`app/core/security.py`):**
+  - `canonical_json()` produces sorted-key, whitespace-free JSON with 3-dp Decimal strings and UTC ISO-8601 timestamps.
+  - `compute_issue_hash()`, `compute_event_hash()`, `compute_settlement_hash()`, `append_event()`, and `verify_chain()` detect payload edits, reordering, deletion, or forged insertion with exact `first_broken_index`.
+  - Run the live tamper-detection demo via:
+    ```bash
+    python -m app.core.security
+    ```
+- **KariKosh Trust Score:**
+  - `compute_kari_kosh_score()` scores `0–100` across clean settlements (`50`), on-time delivery (`25`), and gold volume/consistency (`25`), mapping to `BUILDING` (`<50`), `GOOD` (`50–79`), and `EXCELLENT` (`>=80`).
+  - Flagged disputes alone do **not** penalize the karigar; only `disputes_resolved_against_karigar` reduces the score (`-12` pts each).
+
+---
+
 ## Supported Job Statuses & Milestones
 
 | Enum | Values |

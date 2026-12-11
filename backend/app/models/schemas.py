@@ -132,6 +132,10 @@ def _validate_percentage(value: Any) -> Decimal:
     return _parse_decimal(value, places=2, allow_negative=False, max_value=Decimal("100.00"))
 
 
+def _validate_signed_rate(value: Any) -> Decimal:
+    return _parse_decimal(value, places=2, allow_negative=True)
+
+
 def _validate_money(value: Any) -> Decimal:
     return _parse_decimal(value, places=2, allow_negative=False)
 
@@ -165,6 +169,12 @@ SignedWeightDecimal = Annotated[
 PctDecimal = Annotated[
     Decimal,
     BeforeValidator(_validate_percentage),
+    PlainSerializer(_serialize_decimal, return_type=str, when_used="json"),
+]
+
+SignedRateDecimal = Annotated[
+    Decimal,
+    BeforeValidator(_validate_signed_rate),
     PlainSerializer(_serialize_decimal, return_type=str, when_used="json"),
 ]
 
@@ -272,6 +282,12 @@ class SettlementResult(BaseModel):
     variance_g: SignedWeightDecimal
     status: Literal["BALANCED", "DISPUTE_FLAGGED"]
     deficit_mg: int
+    surplus_mg: int = 0
+    direction: Literal["DEFICIT", "SURPLUS", "NONE"] = "NONE"
+    implied_actual_loss_g: SignedWeightDecimal = Decimal("0.000")
+    loss_pct_of_issued: SignedRateDecimal = Decimal("0.00")
+    ghat_used_pct: SignedRateDecimal = Decimal("0.00")
+    value_at_risk_inr: MoneyDecimal | None = None
     message: str
 
 
