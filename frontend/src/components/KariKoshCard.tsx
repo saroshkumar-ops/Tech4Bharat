@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, CheckCircle2, Copy, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Check, CheckCircle2, Copy, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { formatDateTime, shortHash } from "@/lib/format";
 import { useT } from "@/lib/i18n";
@@ -23,50 +23,49 @@ export function KariKoshCard({
   };
 
   return (
-    <section className="space-y-4">
-      {/* Score Card */}
-      <div className="rounded-2xl border border-velvet-700 bg-velvet-900 p-6 text-white space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+    <section className="space-y-6">
+      {/* Score Header */}
+      <div className="border-b border-velvet-700 pb-5 space-y-4">
+        <div className="flex items-baseline justify-between gap-4">
           <div>
             <p className="text-sm font-semibold text-velvet-200" lang={language.toLowerCase()}>
               {t("passport")}
             </p>
-            <p className="mt-1 text-base text-velvet-200">
+            <p className="mt-0.5 text-sm text-velvet-200">
               A verified record of your finished work.
             </p>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-gold-400/40 bg-velvet-950 px-3 py-1 text-xs font-bold text-gold-400">
-            <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-            <span>{kosh.loan_readiness}</span>
+          <span className="text-xs font-bold tracking-wide text-gold-400">
+            {kosh.loan_readiness}
           </span>
         </div>
 
-        <div className="flex items-baseline gap-2 rounded-xl border border-velvet-700 bg-velvet-950 px-5 py-4">
-          <span className="text-5xl font-bold tabular-nums text-gold-400">{kosh.score}</span>
-          <span className="text-lg font-medium text-velvet-200">/ 100</span>
+        <div className="flex items-baseline gap-2">
+          <span className="text-6xl font-bold tabular-nums text-gold-400">{kosh.score}</span>
+          <span className="text-lg text-velvet-200">/ 100</span>
         </div>
 
-        <div className="grid grid-cols-3 gap-3 text-center">
-          <div className="rounded-xl border border-velvet-700 bg-velvet-950 p-3">
-            <p className="text-xl font-bold tabular-nums text-white">{kosh.jobs_completed}</p>
+        <div className="grid grid-cols-3 divide-x divide-velvet-700 border border-velvet-700 bg-velvet-900 rounded-lg text-center">
+          <div className="py-3">
+            <p className="text-lg font-bold tabular-nums text-white">{kosh.jobs_completed}</p>
             <p className="text-xs text-velvet-200">Completed</p>
           </div>
-          <div className="rounded-xl border border-velvet-700 bg-velvet-950 p-3">
-            <p className="text-xl font-bold tabular-nums text-verdigris-300">
+          <div className="py-3">
+            <p className="text-lg font-bold tabular-nums text-verdigris-300">
               {kosh.jobs_disputed}
             </p>
             <p className="text-xs text-velvet-200">Disputed</p>
           </div>
-          <div className="rounded-xl border border-velvet-700 bg-velvet-950 p-3">
-            <p className="text-xl font-bold tabular-nums text-white">{kosh.on_time_rate}%</p>
+          <div className="py-3">
+            <p className="text-lg font-bold tabular-nums text-white">{kosh.on_time_rate}%</p>
             <p className="text-xs text-velvet-200">On-Time</p>
           </div>
         </div>
       </div>
 
-      {/* Verified Work History */}
-      <div className="rounded-2xl border border-velvet-700 bg-velvet-900 p-5 text-white space-y-3">
-        <h3 className="text-base font-bold text-white">Verified Work Ledger</h3>
+      {/* Verified Work Ledger */}
+      <div className="space-y-3">
+        <h3 className="text-sm font-bold text-white">Verified Work Ledger</h3>
 
         {kosh.recent_jobs.length === 0 && (
           <p className="text-sm text-velvet-200">
@@ -74,14 +73,14 @@ export function KariKoshCard({
           </p>
         )}
 
-        <div className="space-y-2.5">
+        <div className="divide-y divide-velvet-700 border border-velvet-700 bg-velvet-900 rounded-lg">
           {kosh.recent_jobs.map((job) => {
             const isDisputed = job.status === "DISPUTE_FLAGGED";
             const hash = job.settlement_hash ?? job.issue_hash;
             return (
               <div
                 key={job.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-velvet-700 bg-velvet-950 px-3.5 py-3 text-sm"
+                className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"
               >
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2 font-semibold text-white">
@@ -101,7 +100,7 @@ export function KariKoshCard({
                 <button
                   type="button"
                   onClick={() => copyReceipt(job.id, hash)}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-velvet-700 bg-velvet-900 px-2.5 font-mono text-xs text-velvet-200 hover:border-gold-400 cursor-pointer"
+                  className="inline-flex min-h-8 items-center gap-1.5 rounded border border-velvet-700 bg-velvet-950 px-2.5 font-mono text-xs text-velvet-200 hover:border-gold-400 cursor-pointer"
                 >
                   <span>{shortHash(hash, 8)}</span>
                   {copiedId === job.id ? (
@@ -115,7 +114,7 @@ export function KariKoshCard({
           })}
         </div>
 
-        <p className="pt-1 text-xs text-velvet-200">
+        <p className="text-xs text-velvet-200">
           You can show this verified record to a bank or loan officer.
         </p>
       </div>

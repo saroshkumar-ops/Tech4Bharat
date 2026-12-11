@@ -1,13 +1,11 @@
 "use client";
 
-import { Calendar, CheckCircle2, Scale } from "lucide-react";
 import { useMemo, useState } from "react";
 import { MilestoneStepper } from "@/components/MilestoneStepper";
 import { ReconciliationCard } from "@/components/ReconciliationCard";
 import { ReturnForm } from "@/components/ReturnForm";
 import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Notice";
-import { ScaleReadout } from "@/components/ui/ScaleReadout";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { api, ApiError } from "@/lib/api";
 import { formatDueLabel, shortHash } from "@/lib/format";
@@ -19,8 +17,8 @@ type FilterKey = "ALL" | JobStatus;
 
 const FILTERS: Array<{ key: FilterKey; label: string }> = [
   { key: "ALL", label: "All" },
-  { key: "PENDING_KARIGAR_SIGN", label: "Waiting Sign" },
-  { key: "IN_PROGRESS", label: "In Workshop" },
+  { key: "PENDING_KARIGAR_SIGN", label: "Waiting" },
+  { key: "IN_PROGRESS", label: "At Bench" },
   { key: "PENDING_SETTLEMENT_APPROVAL", label: "Approval" },
   { key: "SETTLED", label: "Settled" },
   { key: "DISPUTE_FLAGGED", label: "Disputed" },
@@ -73,54 +71,59 @@ export function OrderTracker({
   };
 
   return (
-    <section className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-bold text-ink-900">Active &amp; Settled Orders</h2>
-        <span className="text-xs font-medium text-ink-600">{jobs.length} total orders</span>
+    <section className="rounded-lg border border-muslin-200 bg-white">
+      {/* Header + Underline Tabs */}
+      <div className="border-b border-muslin-200 px-5 pt-4">
+        <div className="flex items-center justify-between gap-2 pb-3">
+          <h2 className="text-base font-bold text-ink-900">Job-Work Ledger</h2>
+          <span className="text-xs tabular-nums text-ink-600">{jobs.length} orders</span>
+        </div>
+
+        <div className="flex gap-4 overflow-x-auto" role="tablist" aria-label="Filter orders">
+          {FILTERS.map((f) => {
+            const active = filter === f.key;
+            const count = counts[f.key] ?? 0;
+            return (
+              <button
+                key={f.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setFilter(f.key)}
+                className={`shrink-0 border-b-2 pb-2.5 text-xs font-semibold transition-colors cursor-pointer ${
+                  active
+                    ? "border-ink-900 text-ink-900"
+                    : "border-transparent text-ink-600 hover:text-ink-900"
+                }`}
+              >
+                {f.label} <span className="tabular-nums opacity-70">({count})</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Filter Chips */}
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filter orders by status">
-        {FILTERS.map((f) => {
-          const active = filter === f.key;
-          const count = counts[f.key] ?? 0;
-          return (
-            <button
-              key={f.key}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setFilter(f.key)}
-              className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors cursor-pointer ${
-                active
-                  ? "border-velvet-950 bg-velvet-950 text-white"
-                  : "border-muslin-200 bg-white text-ink-600 hover:text-ink-900"
-              }`}
-            >
-              <span>{f.label}</span>
-              <span className={`tabular-nums ${active ? "text-gold-400" : "text-ink-600"}`}>
-                {count}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      {actionError && <Notice tone="error">{actionError}</Notice>}
+      {actionError && (
+        <div className="p-4">
+          <Notice tone="error">{actionError}</Notice>
+        </div>
+      )}
 
       {isLoading && jobs.length === 0 && (
-        <div className="space-y-3" aria-busy="true">
-          {[1, 2].map((i) => (
-            <div key={i} className="h-36 animate-pulse rounded-2xl border border-muslin-200 bg-white" />
-          ))}
+        <div className="space-y-2 p-5" aria-busy="true">
+          <div className="h-20 animate-pulse rounded bg-muslin-50" />
+          <div className="h-20 animate-pulse rounded bg-muslin-50" />
         </div>
       )}
 
       {!isLoading && sortedJobs.length === 0 && (
-        <Notice tone="info">No jobs in this view. Issue gold on the left to start tracking.</Notice>
+        <p className="p-6 text-sm text-ink-600">
+          No orders in this filter. Issue gold on the left to start tracking.
+        </p>
       )}
 
-      <div className="space-y-3">
+      {/* Flat Hairline Ledger Rows */}
+      <div className="divide-y divide-muslin-200">
         {sortedJobs.map((job) => {
           const issuedMg = (parseGrams(job.issued_weight_g) ?? 0) as Milligrams;
           const ghatMg = (parseGrams(job.agreed_ghat_g) ?? 0) as Milligrams;
@@ -140,47 +143,42 @@ export function OrderTracker({
             : varianceMg) as Milligrams;
 
           return (
-            <article
-              key={job.id}
-              className="rounded-2xl border border-muslin-200 bg-white p-5 space-y-3 shadow-xs"
-            >
+            <article key={job.id} className="p-5 space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-base font-bold text-ink-900">{job.ornament_type}</h3>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <h3 className="text-sm font-bold text-ink-900">
+                      {job.karigar_name ?? `Karigar #${job.karigar_id}`} · {job.ornament_type}
+                    </h3>
                     <StatusPill status={job.status} />
                   </div>
                   <p className="text-xs text-ink-600">
-                    Karigar:{" "}
-                    <strong className="text-ink-900">
-                      {job.karigar_name ?? `Karigar #${job.karigar_id}`}
-                    </strong>{" "}
-                    · {job.purity_karat} · Ghat {job.agreed_ghat_pct}% ({job.agreed_ghat_g} g) · Wage{" "}
-                    {formatInr(wagePaise)}
+                    {job.purity_karat} · Ghat {job.agreed_ghat_pct}% ({job.agreed_ghat_g} g) · Wage{" "}
+                    {formatInr(wagePaise)} · {formatDueLabel(job.due_date)}
                   </p>
-                  <p className="flex items-center gap-3 text-xs text-ink-600">
-                    <span className="inline-flex items-center gap-1">
-                      <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-                      {formatDueLabel(job.due_date)}
-                    </span>
-                    <span className="font-mono">Hash {shortHash(job.issue_hash, 8)}</span>
+                  <p className="font-mono text-[11px] text-ink-600">
+                    Issue hash {shortHash(job.issue_hash, 8)}
                   </p>
                 </div>
 
-                <ScaleReadout label="Issued" valueMg={issuedMg} size="sm" />
+                <div className="text-right">
+                  <p className="rounded-md bg-velvet-950 px-3 py-1.5 text-base font-semibold tabular-nums text-gold-400">
+                    {job.issued_weight_g} <span className="text-xs font-normal text-velvet-200">g</span>
+                  </p>
+                </div>
               </div>
 
               <MilestoneStepper current={job.milestone} />
 
               {job.status === "IN_PROGRESS" && expandedReturnId !== job.id && (
-                <div className="flex justify-end pt-1">
-                  <Button
-                    variant="primary"
+                <div className="pt-1">
+                  <button
+                    type="button"
                     onClick={() => setExpandedReturnId(job.id)}
-                    icon={<Scale className="h-4 w-4" />}
+                    className="inline-flex min-h-9 items-center rounded-md border border-ink-900 bg-white px-3 text-xs font-semibold text-ink-900 hover:bg-muslin-50 cursor-pointer"
                   >
                     Record Return
-                  </Button>
+                  </button>
                 </div>
               )}
 
@@ -215,16 +213,13 @@ export function OrderTracker({
                   />
 
                   {job.status === "PENDING_SETTLEMENT_APPROVAL" && !job.jeweller_approved_at && (
-                    <div className="flex justify-end">
-                      <Button
-                        variant="confirm"
-                        loading={approvingId === job.id}
-                        onClick={() => void handleJewellerApprove(job.id)}
-                        icon={<CheckCircle2 className="h-4 w-4" />}
-                      >
-                        Approve Settlement (Jeweller)
-                      </Button>
-                    </div>
+                    <Button
+                      variant="confirm"
+                      loading={approvingId === job.id}
+                      onClick={() => void handleJewellerApprove(job.id)}
+                    >
+                      Approve Settlement
+                    </Button>
                   )}
                 </div>
               )}

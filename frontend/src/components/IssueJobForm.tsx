@@ -55,8 +55,7 @@ export function IssueJobForm({
 
   const parsedWeightMg = parseGrams(weightText);
   const parsedWagePaise = parseRupees(wageText);
-  const previewGhat =
-    parsedWeightMg !== null ? previewGhatMg(parsedWeightMg, wastagePct) : null;
+  const previewGhat = parsedWeightMg !== null ? previewGhatMg(parsedWeightMg, wastagePct) : null;
 
   const isRedOutlier = policyCheck?.status === "RED";
   const canSubmit =
@@ -98,7 +97,7 @@ export function IssueJobForm({
       setIssuedJob(created);
       onIssued(created);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not issue gold job. Try again.");
+      setError(err instanceof ApiError ? err.message : "Could not issue gold job.");
     } finally {
       setSubmitting(false);
     }
@@ -106,42 +105,43 @@ export function IssueJobForm({
 
   if (issuedJob) {
     return (
-      <section className="rounded-2xl border border-verdigris-700/25 bg-white p-6 space-y-4 shadow-xs">
-        <div className="flex items-start gap-3">
-          <CheckCircle2 className="mt-0.5 h-6 w-6 text-verdigris-700 shrink-0" aria-hidden="true" />
+      <section className="rounded-lg border border-verdigris-700/30 bg-white p-5 space-y-4">
+        <div className="flex items-start gap-2.5">
+          <CheckCircle2 className="mt-0.5 h-5 w-5 text-verdigris-700 shrink-0" aria-hidden="true" />
           <div>
-            <h2 className="text-lg font-bold text-ink-900">
-              Issued {issuedJob.issued_weight_g} g to {issuedJob.karigar_name ?? `Karigar #${issuedJob.karigar_id}`}
+            <h2 className="text-base font-bold text-ink-900">
+              Issued {issuedJob.issued_weight_g} g to{" "}
+              {issuedJob.karigar_name ?? `Karigar #${issuedJob.karigar_id}`}
             </h2>
-            <p className="text-sm text-ink-600">
-              Waiting for karigar voice or tap confirmation. Issue hash:{" "}
-              <code className="font-mono text-ink-900">{shortHash(issuedJob.issue_hash)}</code>
+            <p className="text-xs text-ink-600">
+              Hash <code className="font-mono text-ink-900">{shortHash(issuedJob.issue_hash)}</code>
+              {" · "}Waiting for karigar sign-off
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap gap-3">
           <ScaleReadout
-            label="Issued Gold"
+            label="Issued"
             valueMg={(parseGrams(issuedJob.issued_weight_g) ?? 0) as Milligrams}
-            size="md"
+            size="sm"
           />
           <ScaleReadout
-            label="Agreed Ghat"
+            label="Allowed Ghat"
             valueMg={(parseGrams(issuedJob.agreed_ghat_g) ?? 0) as Milligrams}
-            size="md"
+            size="sm"
           />
         </div>
 
         {issuedJob.voice_script && (
-          <div className="rounded-xl border border-velvet-700 bg-velvet-950 p-4 text-sm text-velvet-200">
-            <p className="text-xs font-semibold text-gold-400">Vernacular Contract Dispatched</p>
-            <p className="mt-1 leading-relaxed text-white">{issuedJob.voice_script}</p>
+          <div className="rounded-lg bg-velvet-950 p-3.5 text-sm text-white">
+            <p className="text-xs font-medium text-gold-400">Vernacular Audio Dispatched</p>
+            <p className="mt-1 leading-relaxed">{issuedJob.voice_script}</p>
           </div>
         )}
 
         <Button
-          variant="primary"
+          variant="secondary"
           onClick={() => {
             setIssuedJob(null);
             setVerified(false);
@@ -157,30 +157,25 @@ export function IssueJobForm({
   return (
     <form
       onSubmit={handleSubmit}
-      className="rounded-2xl border border-muslin-200 bg-white p-6 space-y-5 shadow-xs"
+      className="rounded-lg border border-muslin-200 bg-white p-5 space-y-4"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-muslin-200 pb-4">
-        <div>
-          <h2 className="text-lg font-bold text-ink-900">Issue Raw Gold</h2>
-          <p className="text-xs text-ink-600">
-            Scan scale, verify fair wastage, and dispatch vernacular audio contract.
-          </p>
-        </div>
+      <div className="flex items-center justify-between gap-3 border-b border-muslin-200 pb-3">
+        <h2 className="text-base font-bold text-ink-900">New Gold Issue</h2>
         {parsedWeightMg !== null && (
-          <ScaleReadout label="Weight to Issue" valueMg={parsedWeightMg} size="sm" />
+          <ScaleReadout label="Scale" valueMg={parsedWeightMg} size="sm" />
         )}
       </div>
 
-      <Field id="karigar-select" label="Karigar (Goldsmith)">
+      <Field id="karigar-select" label="Karigar">
         <select
           id="karigar-select"
           value={karigarId}
           onChange={(e) => setKarigarId(Number(e.target.value))}
-          className="min-h-11 rounded-lg border border-muslin-200 bg-muslin-50 px-3 text-sm font-medium text-ink-900"
+          className="min-h-10 rounded-md border border-muslin-200 bg-muslin-50 px-3 text-sm font-medium text-ink-900"
         >
           {karigars.map((k) => (
             <option key={k.id} value={k.id}>
-              {k.name} · {k.preferred_language} (KariKosh {k.kari_kosh_score})
+              {k.name} · {k.preferred_language} (Score {k.kari_kosh_score})
             </option>
           ))}
         </select>
@@ -193,12 +188,11 @@ export function IssueJobForm({
         onClear={() => setWeightText("")}
       />
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-2">
         <Field
           id="issued-weight"
           label="Issued Weight (g)"
-          hint="3 decimal places (milligrams)"
-          error={weightText && parsedWeightMg === null ? "Enter a valid weight like 54.250" : null}
+          error={weightText && parsedWeightMg === null ? "Use 0.001g format" : null}
         >
           <input
             id="issued-weight"
@@ -209,38 +203,37 @@ export function IssueJobForm({
               setWeightText(e.target.value);
               setVerified(false);
             }}
-            className="min-h-11 rounded-lg border border-muslin-200 bg-muslin-50 px-3 text-sm font-semibold tabular-nums text-ink-900"
+            className="min-h-10 rounded-md border border-muslin-200 bg-muslin-50 px-3 text-sm font-semibold tabular-nums text-ink-900"
           />
         </Field>
 
-        <Field id="purity-select" label="Gold Purity">
+        <Field id="purity-select" label="Purity">
           <select
             id="purity-select"
             value={purity}
             onChange={(e) => setPurity(e.target.value)}
-            className="min-h-11 rounded-lg border border-muslin-200 bg-muslin-50 px-3 text-sm font-medium text-ink-900"
+            className="min-h-10 rounded-md border border-muslin-200 bg-muslin-50 px-3 text-sm font-medium text-ink-900"
           >
-            <option value="24K">24K (999)</option>
-            <option value="22K">22K (916)</option>
-            <option value="18K">18K (750)</option>
-            <option value="14K">14K (585)</option>
+            <option value="24K">24K</option>
+            <option value="22K">22K</option>
+            <option value="18K">18K</option>
+            <option value="14K">14K</option>
           </select>
         </Field>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field id="ornament-input" label="Ornament Name">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field id="ornament-input" label="Ornament">
           <input
             id="ornament-input"
             type="text"
             value={ornament}
             onChange={(e) => setOrnament(e.target.value)}
-            placeholder="e.g. Temple Bangles"
-            className="min-h-11 rounded-lg border border-muslin-200 bg-muslin-50 px-3 text-sm text-ink-900"
+            className="min-h-10 rounded-md border border-muslin-200 bg-muslin-50 px-3 text-sm text-ink-900"
           />
         </Field>
 
-        <Field id="craft-select" label="Craft Category">
+        <Field id="craft-select" label="Craft Type">
           <select
             id="craft-select"
             value={craftType}
@@ -248,7 +241,7 @@ export function IssueJobForm({
               setCraftType(e.target.value as CraftType);
               setOutlierAck(false);
             }}
-            className="min-h-11 rounded-lg border border-muslin-200 bg-muslin-50 px-3 text-sm text-ink-900"
+            className="min-h-10 rounded-md border border-muslin-200 bg-muslin-50 px-3 text-sm text-ink-900"
           >
             {CRAFT_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -259,66 +252,64 @@ export function IssueJobForm({
         </Field>
       </div>
 
-      <div className="space-y-2.5">
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Field
+          id="wastage-pct"
+          label="Ghat (%)"
+          hint={previewGhat !== null ? `= ${(previewGhat / 1000).toFixed(3)} g` : undefined}
+        >
+          <input
             id="wastage-pct"
-            label="Agreed Ghat (%)"
-            hint={previewGhat !== null ? `Allowed loss: ${(previewGhat / 1000).toFixed(3)} g` : undefined}
-          >
-            <input
-              id="wastage-pct"
-              type="text"
-              inputMode="decimal"
-              value={wastagePct}
-              onChange={(e) => {
-                setWastagePct(e.target.value);
-                setOutlierAck(false);
-              }}
-              className="min-h-11 rounded-lg border border-muslin-200 bg-muslin-50 px-3 text-sm font-semibold tabular-nums text-ink-900"
-            />
-          </Field>
+            type="text"
+            inputMode="decimal"
+            value={wastagePct}
+            onChange={(e) => {
+              setWastagePct(e.target.value);
+              setOutlierAck(false);
+            }}
+            className="min-h-10 rounded-md border border-muslin-200 bg-muslin-50 px-3 text-sm font-semibold tabular-nums text-ink-900"
+          />
+        </Field>
 
-          <Field
+        <Field
+          id="piece-wage"
+          label="Wage (₹)"
+          error={wageText && parsedWagePaise === null ? "Invalid INR" : null}
+        >
+          <input
             id="piece-wage"
-            label="Piece-Rate Wage (₹)"
-            error={wageText && parsedWagePaise === null ? "Enter valid INR amount" : null}
-          >
-            <input
-              id="piece-wage"
-              type="text"
-              inputMode="decimal"
-              value={wageText}
-              onChange={(e) => setWageText(e.target.value)}
-              className="min-h-11 rounded-lg border border-muslin-200 bg-muslin-50 px-3 text-sm font-semibold tabular-nums text-ink-900"
-            />
-          </Field>
+            type="text"
+            inputMode="decimal"
+            value={wageText}
+            onChange={(e) => setWageText(e.target.value)}
+            className="min-h-10 rounded-md border border-muslin-200 bg-muslin-50 px-3 text-sm font-semibold tabular-nums text-ink-900"
+          />
+        </Field>
 
-          <Field id="due-date" label="Wedding / Due Date">
-            <input
-              id="due-date"
-              type="date"
-              value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
-              className="min-h-11 rounded-lg border border-muslin-200 bg-muslin-50 px-3 text-sm text-ink-900"
-            />
-          </Field>
-        </div>
-
-        <WastageBadge check={policyCheck} loading={policyLoading} />
-
-        {isRedOutlier && (
-          <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border border-madder-300 bg-madder-100/60 px-3 py-2 text-xs font-semibold text-madder-700">
-            <input
-              type="checkbox"
-              checked={outlierAck}
-              onChange={(e) => setOutlierAck(e.target.checked)}
-              className="h-4 w-4 accent-madder-700"
-            />
-            <span>I understand this ghat percentage is outside the usual range</span>
-          </label>
-        )}
+        <Field id="due-date" label="Due Date">
+          <input
+            id="due-date"
+            type="date"
+            value={dueDate}
+            onChange={(e) => setDueDate(e.target.value)}
+            className="min-h-10 rounded-md border border-muslin-200 bg-muslin-50 px-3 text-sm text-ink-900"
+          />
+        </Field>
       </div>
+
+      <WastageBadge check={policyCheck} loading={policyLoading} />
+
+      {isRedOutlier && (
+        <label className="flex cursor-pointer items-center gap-2 rounded-md border border-madder-300 bg-madder-100/60 px-3 py-2 text-xs font-semibold text-madder-700">
+          <input
+            type="checkbox"
+            checked={outlierAck}
+            onChange={(e) => setOutlierAck(e.target.checked)}
+            className="h-4 w-4 accent-madder-700"
+          />
+          <span>I understand this ghat percentage is outside the usual range</span>
+        </label>
+      )}
 
       {error && <Notice tone="error">{error}</Notice>}
 

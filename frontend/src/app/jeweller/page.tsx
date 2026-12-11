@@ -1,6 +1,5 @@
 "use client";
 
-import { ArrowLeft, Smartphone } from "lucide-react";
 import Link from "next/link";
 import { IssueJobForm } from "@/components/IssueJobForm";
 import { OrderTracker } from "@/components/OrderTracker";
@@ -15,50 +14,43 @@ export default function JewellerPage() {
   return (
     <div className="min-h-screen bg-muslin-50 text-ink-900">
       <header className="border-b border-muslin-200 bg-white">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
-          <div className="flex items-center gap-3">
-            <Link
-              href="/"
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-muslin-200 px-3 text-xs font-semibold text-ink-600 hover:text-ink-900"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Roles</span>
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-3 text-sm">
+            <Link href="/" className="text-ink-600 hover:text-ink-900">
+              ← Roles
             </Link>
-            <div>
-              <h1 className="text-lg font-bold text-ink-900">SwarnaSetu · Jeweller Counter</h1>
-              <p className="text-xs text-ink-600">
-                Lakshmi Jewellers · {IS_MOCK_MODE ? "Demo Mock Mode" : "Live FastAPI"}
-              </p>
-            </div>
+            <span className="text-muslin-200">/</span>
+            <h1 className="font-bold text-ink-900">Lakshmi Jewellers · Counter</h1>
+            <span className="hidden text-xs text-ink-600 sm:inline">
+              ({IS_MOCK_MODE ? "Mock" : "Live"})
+            </span>
           </div>
 
           <Link
             href="/karigar"
-            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-velvet-950 px-3.5 text-xs font-semibold text-white hover:bg-velvet-900"
+            className="text-xs font-semibold text-ink-900 underline underline-offset-4 hover:text-gold-700"
           >
-            <Smartphone className="h-3.5 w-3.5 text-gold-400" aria-hidden="true" />
-            <span>Switch to Karigar Mobile</span>
+            Karigar View →
           </Link>
         </div>
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         {(karigarsError || jobsError) && (
-          <div className="mb-6">
+          <div className="mb-5">
             <Notice tone="error" title="Could not load counter data">
-              Check that the backend is running at <code className="font-mono">{API_BASE_URL}</code> or
-              enable <code className="font-mono">NEXT_PUBLIC_API_MODE=mock</code>.
+              Check backend at <code className="font-mono">{API_BASE_URL}</code> or set{" "}
+              <code className="font-mono">NEXT_PUBLIC_API_MODE=mock</code>.
             </Notice>
           </div>
         )}
 
-        {/* Mobile: Tracker first; Desktop (lg+): Issue Form left, Order Tracker right */}
         <div className="grid gap-6 lg:grid-cols-12">
           <div className="order-2 lg:order-1 lg:col-span-5">
             {karigars.length > 0 ? (
               <IssueJobForm karigars={karigars} onIssued={() => void mutate()} />
             ) : (
-              <div className="h-96 animate-pulse rounded-2xl border border-muslin-200 bg-white" />
+              <div className="h-80 animate-pulse rounded-lg border border-muslin-200 bg-white" />
             )}
           </div>
 

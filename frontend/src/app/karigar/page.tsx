@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Briefcase, CheckCircle2, ShieldCheck } from "lucide-react";
+import { Briefcase, CheckCircle2, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -123,27 +123,16 @@ export default function KarigarPage() {
     <div className="min-h-screen bg-velvet-950 pb-24 text-white">
       {/* Top Bar */}
       <header className="border-b border-velvet-700 bg-velvet-900">
-        <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-3 px-4 py-3.5">
-          <div className="flex items-center gap-3">
-            <Link
-              href="/"
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-velvet-700 bg-velvet-950 px-3 text-xs font-semibold text-velvet-200 hover:border-gold-400"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Switch</span>
+        <div className="mx-auto flex max-w-xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div className="flex items-center gap-3 text-sm">
+            <Link href="/" className="text-velvet-200 hover:text-white">
+              ← Switch
             </Link>
-            <div>
-              <h1 className="text-base font-bold text-white">
-                {profile?.karigar.name ?? "Karigar"}
-              </h1>
-              <p className="text-xs text-velvet-200">
-                {profile?.karigar.village ?? "Workshop Account"}
-              </p>
-            </div>
+            <span className="text-velvet-700">/</span>
+            <h1 className="font-bold text-white">{profile?.karigar.name ?? "Karigar"}</h1>
           </div>
 
-          {/* Language Switcher */}
-          <div className="flex items-center gap-1.5" role="group" aria-label="Choose language">
+          <div className="flex items-center gap-1" role="group" aria-label="Choose language">
             {(["KN", "HI", "TE"] as const).map((code) => {
               const active = language === code;
               return (
@@ -152,10 +141,10 @@ export default function KarigarPage() {
                   type="button"
                   lang={code.toLowerCase()}
                   onClick={() => switchLang(code)}
-                  className={`min-h-9 rounded-lg border px-2.5 text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`min-h-8 rounded px-2.5 text-xs font-semibold transition-colors cursor-pointer ${
                     active
-                      ? "border-gold-400 bg-gold-400 text-velvet-950"
-                      : "border-velvet-700 bg-velvet-950 text-velvet-200 hover:border-gold-400"
+                      ? "bg-gold-400 text-velvet-950"
+                      : "text-velvet-200 hover:text-white"
                   }`}
                 >
                   {LANGUAGE_NAMES[code]}
@@ -166,10 +155,10 @@ export default function KarigarPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-2xl space-y-5 px-4 py-5">
-        {/* Dues Strip */}
-        <div className="grid grid-cols-2 gap-3">
-          <div className="rounded-xl border border-velvet-700 bg-velvet-900 p-3.5">
+      <main className="mx-auto max-w-xl space-y-6 px-4 py-5">
+        {/* Flat Dues Strip */}
+        <div className="grid grid-cols-2 divide-x divide-velvet-700 border border-velvet-700 bg-velvet-900 rounded-lg">
+          <div className="px-4 py-3">
             <p className="text-xs text-velvet-200" lang={language.toLowerCase()}>
               {t("duesPending")}
             </p>
@@ -177,7 +166,7 @@ export default function KarigarPage() {
               {formatInr(dues.pending)}
             </p>
           </div>
-          <div className="rounded-xl border border-velvet-700 bg-velvet-900 p-3.5">
+          <div className="px-4 py-3">
             <p className="text-xs text-velvet-200" lang={language.toLowerCase()}>
               {t("paid")}
             </p>
@@ -192,14 +181,13 @@ export default function KarigarPage() {
         {tab === "jobs" && (
           <div className="space-y-5">
             {jobsLoading && jobs.length === 0 && (
-              <div className="h-64 animate-pulse rounded-2xl border border-velvet-700 bg-velvet-900" />
+              <div className="h-56 animate-pulse rounded-lg border border-velvet-700 bg-velvet-900" />
             )}
 
             {!jobsLoading && jobs.length === 0 && (
               <Notice tone="info">No gold issued to you yet. New jobs appear here.</Notice>
             )}
 
-            {/* 1. Needs Karigar Sign-Off */}
             {pendingSign.map((job) => (
               <AudioContract
                 key={job.id}
@@ -210,7 +198,6 @@ export default function KarigarPage() {
               />
             ))}
 
-            {/* 2. Awaiting Both Approvals */}
             {awaitingApproval.map((job) => {
               const issuedMg = (parseGrams(job.issued_weight_g) ?? 0) as Milligrams;
               const ghatMg = (parseGrams(job.agreed_ghat_g) ?? 0) as Milligrams;
@@ -225,7 +212,7 @@ export default function KarigarPage() {
               return (
                 <article
                   key={job.id}
-                  className="rounded-2xl border border-velvet-700 bg-velvet-900 p-5 space-y-4"
+                  className="rounded-lg border border-velvet-700 bg-velvet-900 p-5 space-y-4"
                 >
                   <h2 className="text-lg font-bold text-white">{job.ornament_type}</h2>
                   <ReconciliationCard
@@ -259,17 +246,16 @@ export default function KarigarPage() {
               );
             })}
 
-            {/* 3. In Progress */}
             {inProgress.map((job) => {
               const issuedMg = (parseGrams(job.issued_weight_g) ?? 0) as Milligrams;
               return (
                 <article
                   key={job.id}
-                  className="rounded-2xl border border-velvet-700 bg-velvet-900 p-5 space-y-3"
+                  className="rounded-lg border border-velvet-700 bg-velvet-900 p-4 space-y-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h3 className="text-lg font-bold text-white">{job.ornament_type}</h3>
+                      <h3 className="text-base font-bold text-white">{job.ornament_type}</h3>
                       <p className="text-xs text-velvet-200">
                         {job.purity_karat} · Ghat {job.agreed_ghat_pct}% ({job.agreed_ghat_g} g)
                       </p>
@@ -287,26 +273,29 @@ export default function KarigarPage() {
               );
             })}
 
-            {/* 4. Completed / Disputed */}
-            {completedOrDisputed.map((job) => {
-              const wagePaise = (parseRupees(job.piece_rate_wage) ?? 0) as Paise;
-              return (
-                <div
-                  key={job.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-velvet-700 bg-velvet-900 px-4 py-3 text-sm"
-                >
-                  <div>
-                    <p className="font-semibold text-white">{job.ornament_type}</p>
-                    <p className="text-xs text-velvet-200">
-                      {job.issued_weight_g} g · {job.status}
-                    </p>
-                  </div>
-                  <span className="font-semibold tabular-nums text-verdigris-300">
-                    {formatInr(wagePaise)}
-                  </span>
-                </div>
-              );
-            })}
+            {completedOrDisputed.length > 0 && (
+              <div className="divide-y divide-velvet-700 border border-velvet-700 bg-velvet-900 rounded-lg">
+                {completedOrDisputed.map((job) => {
+                  const wagePaise = (parseRupees(job.piece_rate_wage) ?? 0) as Paise;
+                  return (
+                    <div
+                      key={job.id}
+                      className="flex items-center justify-between gap-2 px-4 py-3 text-sm"
+                    >
+                      <div>
+                        <p className="font-semibold text-white">{job.ornament_type}</p>
+                        <p className="text-xs text-velvet-200">
+                          {job.issued_weight_g} g · {job.status}
+                        </p>
+                      </div>
+                      <span className="font-semibold tabular-nums text-verdigris-300">
+                        {formatInr(wagePaise)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
@@ -315,12 +304,12 @@ export default function KarigarPage() {
         )}
       </main>
 
-      {/* Bottom Tab Navigation (>= 56px tall) */}
+      {/* Bottom Tab Bar */}
       <nav
         aria-label="Karigar navigation"
         className="fixed inset-x-0 bottom-0 border-t border-velvet-700 bg-velvet-900"
       >
-        <div className="mx-auto grid max-w-2xl grid-cols-2">
+        <div className="mx-auto grid max-w-xl grid-cols-2">
           <button
             type="button"
             onClick={() => setTab("jobs")}

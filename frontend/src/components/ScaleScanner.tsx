@@ -1,8 +1,7 @@
 "use client";
 
-import { Camera, CheckCircle2, ImagePlus, RotateCcw } from "lucide-react";
+import { Camera, ImagePlus, RotateCcw } from "lucide-react";
 import { useRef, useState } from "react";
-import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Notice";
 import { ScaleReadout } from "@/components/ui/ScaleReadout";
 import { api } from "@/lib/api";
@@ -75,8 +74,7 @@ export function ScaleScanner({
       setState({
         phase: "error",
         previewUrl,
-        message:
-          "Could not read a weight from this photo. Retake with the scale display filling the frame, or enter the weight manually below.",
+        message: "Could not read weight from photo. Retake or type manually below.",
       });
     }
   };
@@ -93,7 +91,7 @@ export function ScaleScanner({
       setState({
         phase: "error",
         previewUrl: null,
-        message: "Sample scan failed. Enter the weight manually below.",
+        message: "Sample scan failed. Enter weight manually below.",
       });
     }
   };
@@ -104,24 +102,22 @@ export function ScaleScanner({
     onClear();
   };
 
-  const parsedMg =
-    state.phase === "review" ? parseGrams(state.ocr.weight_grams) : null;
-  const lowConfidence =
-    state.phase === "review" && Number(state.ocr.confidence) < 0.8;
+  const parsedMg = state.phase === "review" ? parseGrams(state.ocr.weight_grams) : null;
+  const lowConfidence = state.phase === "review" && Number(state.ocr.confidence) < 0.8;
 
   return (
-    <div className="rounded-xl border border-muslin-200 bg-muslin-50 p-4 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <p className="text-sm font-semibold text-ink-900">1. Scale &amp; Order Chit Scan</p>
-          <p className="text-xs text-ink-600">
-            Zero hardware cost — snap the digital scale display and paper slip.
-          </p>
-        </div>
+    <div className="space-y-2.5 border-y border-muslin-200 py-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-ink-900">Scale &amp; Chit Photo</span>
         {state.phase !== "idle" && (
-          <Button variant="secondary" size="md" onClick={reset} icon={<RotateCcw className="h-4 w-4" />}>
-            Retake
-          </Button>
+          <button
+            type="button"
+            onClick={reset}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-ink-600 hover:text-ink-900 cursor-pointer"
+          >
+            <RotateCcw className="h-3 w-3" aria-hidden="true" />
+            <span>Reset</span>
+          </button>
         )}
       </div>
 
@@ -142,82 +138,80 @@ export function ScaleScanner({
       />
 
       {state.phase === "idle" && (
-        <div className="flex flex-wrap gap-2.5">
-          <Button
-            variant="primary"
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
             disabled={disabled}
             onClick={() => cameraInputRef.current?.click()}
-            icon={<Camera className="h-4 w-4" />}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-ink-900 bg-velvet-950 px-3 text-xs font-semibold text-white hover:bg-velvet-900 cursor-pointer disabled:opacity-50"
           >
-            Scan scale and chit
-          </Button>
-          <Button
-            variant="secondary"
+            <Camera className="h-3.5 w-3.5 text-gold-400" aria-hidden="true" />
+            <span>Scan scale</span>
+          </button>
+          <button
+            type="button"
             disabled={disabled}
             onClick={() => galleryInputRef.current?.click()}
-            icon={<ImagePlus className="h-4 w-4" />}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-muslin-200 bg-white px-3 text-xs font-semibold text-ink-900 hover:bg-muslin-50 cursor-pointer disabled:opacity-50"
           >
-            Choose from gallery
-          </Button>
-          <Button variant="secondary" disabled={disabled} onClick={() => void handleSampleDemoScan()}>
-            Sample scan (54.250 g)
-          </Button>
+            <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Upload</span>
+          </button>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => void handleSampleDemoScan()}
+            className="inline-flex min-h-9 items-center rounded-md border border-muslin-200 bg-muslin-50 px-3 text-xs font-medium text-ink-600 hover:text-ink-900 cursor-pointer disabled:opacity-50"
+          >
+            Sample 54.250 g
+          </button>
         </div>
       )}
 
       {(state.phase === "preparing" || state.phase === "uploading") && (
-        <Notice tone="info" title={state.phase === "preparing" ? "Preparing image…" : "Reading scale via Gemini Vision…"}>
-          Extracting milligram weight, purity, and ornament category.
-        </Notice>
+        <p className="text-xs font-medium text-ink-600">
+          {state.phase === "preparing" ? "Preparing photo…" : "Reading scale via Gemini Vision…"}
+        </p>
       )}
 
-      {state.phase === "error" && (
-        <Notice tone="error" title="Scan did not read cleanly">
-          {state.message}
-        </Notice>
-      )}
+      {state.phase === "error" && <Notice tone="error">{state.message}</Notice>}
 
       {state.phase === "review" && (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-4">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-3">
             {state.previewUrl && (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={state.previewUrl}
-                alt="Captured digital scale and order chit"
-                className="h-24 w-32 rounded-lg border border-muslin-200 object-cover"
+                alt="Captured digital scale"
+                className="h-16 w-24 rounded border border-muslin-200 object-cover"
               />
             )}
             {parsedMg !== null && (
-              <ScaleReadout label="OCR Scale Reading" valueMg={parsedMg as Milligrams} size="md" />
+              <ScaleReadout label="OCR Readout" valueMg={parsedMg as Milligrams} size="sm" />
             )}
-            <div className="min-w-44 flex-1 space-y-1 text-xs text-ink-600">
+            <div className="text-xs text-ink-600">
               <p className="font-semibold text-ink-900">
-                Suggested: {state.ocr.ornament_type} · {state.ocr.purity_karat}
+                {state.ocr.ornament_type} · {state.ocr.purity_karat}
               </p>
               {state.ocr.notes && <p>{state.ocr.notes}</p>}
-              <p>Confidence: {Math.round(Number(state.ocr.confidence) * 100)}%</p>
             </div>
           </div>
 
           {lowConfidence && (
-            <Notice tone="warning">
-              The scale reading may be uncertain. Check it carefully against the physical scale.
-            </Notice>
+            <Notice tone="warning">Uncertain reading — verify against the physical scale.</Notice>
           )}
         </div>
       )}
 
-      {/* Required human verification gate */}
-      <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border border-muslin-200 bg-white px-3 py-2 text-sm font-medium text-ink-900">
+      <label className="flex cursor-pointer items-center gap-2 pt-1 text-xs font-medium text-ink-900">
         <input
           type="checkbox"
           checked={verified}
           onChange={(e) => onVerifiedChange(e.target.checked)}
           className="h-4 w-4 accent-verdigris-700"
         />
-        <CheckCircle2 className="h-4 w-4 text-verdigris-700 shrink-0" aria-hidden="true" />
-        <span>I checked this weight against the scale</span>
+        <span>I checked this weight against the physical scale</span>
       </label>
     </div>
   );
