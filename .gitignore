@@ -14,6 +14,7 @@ env/
 .mypy_cache/
 *.db
 *.sqlite3
+backend/media/
 
 # Node / Next.js
 node_modules/
