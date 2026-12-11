@@ -240,8 +240,9 @@ export function evaluateWastagePolicy(
 }
 
 export const mockClient = {
-  async scanScale(_image: Blob): Promise<OcrResult> {
-    await delay(1100);
+  async scanScale(image: Blob): Promise<OcrResult> {
+    void image;
+    await delay(900);
     return {
       weight_grams: "54.250",
       purity_karat: "22K",
@@ -346,7 +347,8 @@ export const mockClient = {
     };
   },
 
-  async confirmJob(id: string, _body: { method: "tap" | "voice"; voice_transcript?: string }): Promise<Job> {
+  async confirmJob(id: string, body: { method: "tap" | "voice"; voice_transcript?: string }): Promise<Job> {
+    void body;
     await delay(250);
     const now = new Date().toISOString();
     jobsStore = jobsStore.map((job) =>
@@ -355,7 +357,8 @@ export const mockClient = {
     return this.getJob(id);
   },
 
-  async advanceMilestone(id: string, milestone: Milestone, _note?: string): Promise<Job> {
+  async advanceMilestone(id: string, milestone: Milestone, note?: string): Promise<Job> {
+    void note;
     await delay(200);
     const now = new Date().toISOString();
     jobsStore = jobsStore.map((job) => (job.id === id ? { ...job, milestone, updated_at: now } : job));

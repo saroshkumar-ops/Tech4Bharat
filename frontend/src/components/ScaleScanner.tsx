@@ -80,12 +80,12 @@ export function ScaleScanner({
   };
 
   const handleSampleDemoScan = async () => {
-    setState({ phase: "uploading", previewUrl: "" });
+    setState({ phase: "uploading", previewUrl: "/demo/scale-54250.svg" });
     onVerifiedChange(false);
     try {
       const dummyBlob = new Blob(["demo-scale-54.250g"], { type: "image/jpeg" });
       const ocr = await api.scanScale(dummyBlob);
-      setState({ phase: "review", previewUrl: "", ocr });
+      setState({ phase: "review", previewUrl: "/demo/scale-54250.svg", ocr });
       onResult(ocr);
     } catch {
       setState({

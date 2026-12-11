@@ -177,6 +177,47 @@ const liveClient: ApiClient = {
   },
 };
 
+export function isMockMode(): boolean {
+  if (typeof window !== "undefined") {
+    const queryMode = new URLSearchParams(window.location.search).get("mode");
+    if (queryMode === "mock") {
+      window.sessionStorage.setItem("swarnasetu_api_mode", "mock");
+      return true;
+    }
+    if (queryMode === "live") {
+      window.sessionStorage.setItem("swarnasetu_api_mode", "live");
+      return false;
+    }
+    const stored = window.sessionStorage.getItem("swarnasetu_api_mode");
+    if (stored === "mock") return true;
+    if (stored === "live") return false;
+  }
+  return process.env.NEXT_PUBLIC_API_MODE === "mock";
+}
+
+export function switchToMockMode(): void {
+  if (typeof window !== "undefined") {
+    window.sessionStorage.setItem("swarnasetu_api_mode", "mock");
+    window.location.reload();
+  }
+}
+
 export const IS_MOCK_MODE = process.env.NEXT_PUBLIC_API_MODE === "mock";
 
-export const api: ApiClient = IS_MOCK_MODE ? mockClient : liveClient;
+const getClient = (): ApiClient => (isMockMode() ? mockClient : liveClient);
+
+export const api: ApiClient = {
+  scanScale: (image) => getClient().scanScale(image),
+  checkWastage: (input) => getClient().checkWastage(input),
+  issueJob: (requestBody) => getClient().issueJob(requestBody),
+  listJobs: (filter) => getClient().listJobs(filter),
+  getJob: (id) => getClient().getJob(id),
+  getVoice: (jobId, language) => getClient().getVoice(jobId, language),
+  confirmJob: (id, body) => getClient().confirmJob(id, body),
+  advanceMilestone: (id, milestone, note) => getClient().advanceMilestone(id, milestone, note),
+  submitReturn: (id, body) => getClient().submitReturn(id, body),
+  approveSettlement: (id, party) => getClient().approveSettlement(id, party),
+  listKarigars: () => getClient().listKarigars(),
+  getKarigar: (id) => getClient().getKarigar(id),
+  getKarigarLedger: (id) => getClient().getKarigarLedger(id),
+};

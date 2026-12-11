@@ -4,13 +4,15 @@ import { Check, CheckCircle2, Copy, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { formatDateTime, shortHash } from "@/lib/format";
 import { useT } from "@/lib/i18n";
-import type { KariKoshSummary, Language } from "@/lib/types";
+import type { KariKoshSummary, Language, LedgerEventOut } from "@/lib/types";
 
 export function KariKoshCard({
   kosh,
+  ledger = [],
   language,
 }: {
   kosh: KariKoshSummary;
+  ledger?: LedgerEventOut[];
   language: Language;
 }) {
   const t = useT(language);
@@ -118,6 +120,26 @@ export function KariKoshCard({
           You can show this verified record to a bank or loan officer.
         </p>
       </div>
+
+      {/* Immutable Hash-Chained Audit Trail */}
+      {ledger.length > 0 && (
+        <div className="space-y-2.5 pt-2">
+          <h3 className="text-sm font-bold text-white">SHA-256 Hash-Chained Audit Events</h3>
+          <div className="divide-y divide-velvet-700 border border-velvet-700 bg-velvet-900 rounded-lg">
+            {ledger.map((ev) => (
+              <div key={ev.id} className="px-4 py-2.5 text-xs space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-gold-400">{ev.event_type}</span>
+                  <span className="text-velvet-200">{formatDateTime(ev.created_at)}</span>
+                </div>
+                <p className="font-mono text-[11px] text-velvet-200">
+                  prev {shortHash(ev.prev_hash, 6)} → hash {shortHash(ev.event_hash, 8)}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </section>
   );
 }

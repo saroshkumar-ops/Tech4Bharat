@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Notice";
 import { ScaleReadout } from "@/components/ui/ScaleReadout";
 import { api, ApiError } from "@/lib/api";
-import { useJobs, useKarigarProfile } from "@/lib/hooks";
+import { useJobs, useKarigarLedger, useKarigarProfile } from "@/lib/hooks";
 import { LANGUAGE_NAMES, useT } from "@/lib/i18n";
 import { parseGrams, type Milligrams } from "@/lib/mg";
 import { formatInr, parseRupees, type Paise } from "@/lib/money";
@@ -49,6 +49,7 @@ export default function KarigarPage() {
   }, [router]);
 
   const { data: profile, mutate: mutateProfile } = useKarigarProfile(karigarId);
+  const { data: ledger = [] } = useKarigarLedger(karigarId);
   const { data: jobs = [], isLoading: jobsLoading, mutate: mutateJobs } = useJobs(
     karigarId ? { karigarId } : undefined,
   );
@@ -300,7 +301,7 @@ export default function KarigarPage() {
         )}
 
         {tab === "passport" && profile && (
-          <KariKoshCard kosh={profile.kari_kosh} language={language} />
+          <KariKoshCard kosh={profile.kari_kosh} ledger={ledger ?? []} language={language} />
         )}
       </main>
 

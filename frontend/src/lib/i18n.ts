@@ -1,6 +1,6 @@
 import type { Language } from "@/lib/types";
 
-const en = {
+const EN_KEYS = {
   needsYourOk: "Needs your OK",
   listen: "Listen",
   stopListening: "Stop",
@@ -23,7 +23,8 @@ const en = {
   paid: "Paid",
 } as const;
 
-export type MessageKey = keyof typeof en;
+export type MessageKey = keyof typeof EN_KEYS;
+export const ENGLISH_MESSAGES: Record<MessageKey, string> = EN_KEYS;
 type Dictionary = Record<MessageKey, string>;
 
 export const MESSAGES: Record<Language, Dictionary> = {
