@@ -91,6 +91,33 @@ class DecimalStr(TypeDecorator[Decimal]):
         return Decimal(str(value))
 
 
+class UTCDateTime(TypeDecorator[datetime]):
+    """Normalize aware datetimes to UTC on bind and re-attach timezone.utc on read."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value: Any, dialect: Dialect) -> datetime | None:
+        """Reject naive datetimes and convert aware datetimes to UTC before DB write."""
+        if value is None:
+            return None
+        if not isinstance(value, datetime):
+            raise TypeError(f"Expected datetime for UTCDateTime, got {type(value).__name__}.")
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("Naive datetime is not permitted in UTCDateTime; provide a timezone-aware datetime.")
+        return value.astimezone(timezone.utc)
+
+    def process_result_value(self, value: Any, dialect: Dialect) -> datetime | None:
+        """Re-attach UTC tzinfo when backends like SQLite strip timezone metadata."""
+        if value is None:
+            return None
+        if isinstance(value, str):
+            value = datetime.fromisoformat(value)
+        if value.tzinfo is None or value.utcoffset() is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+
+
 class Base(DeclarativeBase):
     """Declarative base for all SwarnaSetu ORM models."""
 
@@ -103,7 +130,7 @@ class Jeweller(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     phone: Mapped[str] = mapped_column(String(20), nullable=False, unique=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
 
     jobs: Mapped[list[JobOrder]] = relationship(back_populates="jeweller")
 
@@ -130,7 +157,7 @@ class Karigar(Base):
         default=Decimal("0.000"),
     )
     on_time_deliveries: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
 
     jobs: Mapped[list[JobOrder]] = relationship(back_populates="karigar")
 
@@ -166,7 +193,7 @@ class JobOrder(Base):
         nullable=False,
         default=Decimal("0.00"),
     )
-    due_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    due_date: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
     status: Mapped[JobStatus] = mapped_column(
         SAEnum(JobStatus, native_enum=False, length=40),
         nullable=False,
@@ -184,12 +211,12 @@ class JobOrder(Base):
     returned_ornament_g: Mapped[Decimal | None] = mapped_column(DecimalStr(places=3), nullable=True)
     returned_scrap_g: Mapped[Decimal | None] = mapped_column(DecimalStr(places=3), nullable=True)
     variance_g: Mapped[Decimal | None] = mapped_column(DecimalStr(places=3), nullable=True)
-    jeweller_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    karigar_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    jeweller_approved_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    karigar_approved_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     settlement_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime(),
         nullable=False,
         default=utc_now,
         onupdate=utc_now,
@@ -221,7 +248,7 @@ class LedgerEvent(Base):
     payload_json: Mapped[str] = mapped_column(Text, nullable=False)
     prev_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     event_hash: Mapped[str] = mapped_column(String(64), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
 
     job: Mapped[JobOrder] = relationship(back_populates="ledger_events")
 

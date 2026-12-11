@@ -621,3 +621,72 @@ def test_concurrent_ledger_appends_prevent_chain_forks(tmp_path: Path) -> None:
 
     test_engine.dispose()
 
+
+def test_utc_datetime_preserves_timezone_on_sqlite_and_job_out(db_session) -> None:
+    """UTCDateTime normalizes to UTC on bind, restores tzinfo on SQLite read, and rejects naive datetimes."""
+    session, _ = db_session
+    seed_database(session)
+
+    ramesh = session.scalar(select(Karigar).where(Karigar.name == "Ramesh"))
+    jeweller = session.scalar(select(Jeweller))
+    assert ramesh is not None and jeweller is not None
+
+    ist = timezone(timedelta(hours=5, minutes=30))
+    ist_due = datetime(2026, 12, 15, 23, 30, 0, tzinfo=ist)
+    expected_utc_due = datetime(2026, 12, 15, 18, 0, 0, tzinfo=timezone.utc)
+
+    job = JobOrder(
+        id="44444444-4444-4444-8444-444444444401",
+        jeweller_id=jeweller.id,
+        karigar_id=ramesh.id,
+        ornament_type="UTC Bangle",
+        craft_type=CraftType.CASTING,
+        purity_karat="22K",
+        issued_weight_g=Decimal("10.000"),
+        agreed_ghat_pct=Decimal("2.00"),
+        agreed_ghat_g=Decimal("0.200"),
+        wastage_status=WastageStatus.GREEN,
+        piece_rate_wage=Decimal("500.00"),
+        due_date=ist_due,
+        status=JobStatus.PENDING_KARIGAR_SIGN,
+        milestone=Milestone.ISSUED,
+        issue_hash="c" * 64,
+    )
+    session.add(job)
+    session.commit()
+    session.expire_all()
+
+    reloaded = session.get(JobOrder, "44444444-4444-4444-8444-444444444401")
+    assert reloaded is not None
+    assert reloaded.due_date.tzinfo == timezone.utc
+    assert reloaded.due_date.utcoffset() == timedelta(0)
+    assert reloaded.due_date == expected_utc_due
+    assert reloaded.created_at.tzinfo == timezone.utc
+
+    job_json = json.loads(JobOut.model_validate(reloaded).model_dump_json())
+    assert job_json["due_date"].endswith("Z") or job_json["due_date"].endswith("+00:00")
+    assert "2026-12-15T18:00:00" in job_json["due_date"]
+
+    # Naive datetime is rejected
+    naive_job = JobOrder(
+        id="44444444-4444-4444-8444-444444444402",
+        jeweller_id=jeweller.id,
+        karigar_id=ramesh.id,
+        ornament_type="Naive Bangle",
+        craft_type=CraftType.CASTING,
+        purity_karat="22K",
+        issued_weight_g=Decimal("10.000"),
+        agreed_ghat_pct=Decimal("2.00"),
+        agreed_ghat_g=Decimal("0.200"),
+        wastage_status=WastageStatus.GREEN,
+        piece_rate_wage=Decimal("500.00"),
+        due_date=datetime(2026, 12, 15, 18, 0, 0),
+        status=JobStatus.PENDING_KARIGAR_SIGN,
+        milestone=Milestone.ISSUED,
+        issue_hash="d" * 64,
+    )
+    session.add(naive_job)
+    with pytest.raises(Exception):
+        session.commit()
+    session.rollback()
+
