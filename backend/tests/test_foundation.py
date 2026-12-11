@@ -184,7 +184,8 @@ def test_seed_idempotency_and_demo_job(db_session) -> None:
     demo_job = session.get(JobOrder, "11111111-1111-4111-8111-111111111101")
     assert demo_job is not None
     assert demo_job.ornament_type == "Temple Bangles"
-    assert demo_job.craft_type == CraftType.CASTING
+    assert demo_job.craft_type == CraftType.PLAIN_HANDCRAFTED
+    assert demo_job.wastage_status == WastageStatus.GREEN
     assert demo_job.purity_karat == "22K"
     assert demo_job.issued_weight_g == Decimal("54.250")
     assert demo_job.agreed_ghat_pct == Decimal("3.50")

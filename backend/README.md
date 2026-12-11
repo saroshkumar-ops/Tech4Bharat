@@ -79,6 +79,34 @@ DATABASE_URL=postgresql+psycopg2://user:password@localhost:5432/swarnasetu
 
 ---
 
+## Wastage Policy (Task D)
+
+The Wastage (Ghat) Policy Engine (`app/agents/wastage_agent.py`) is **strictly advisory**: it informs both parties before gold issuance without blocking jobs or overriding human approval.
+
+### Indicative Fair Ghat Bands
+
+| `CraftType` | Fair Band (% of issued weight) |
+|---|---|
+| `CASTING` | `1.50% – 2.50%` |
+| `PLAIN_HANDCRAFTED` | `3.00% – 4.00%` |
+| `FILIGREE` | `6.00% – 9.00%` |
+| `STONE_SETTING` | `6.00% – 9.00%` |
+
+*(Note: These bands are indicative benchmarks from the PS 2.2 brief and must be validated with working karigars and jewellers in the field; they are never presented as legal or industry standards.)*
+
+### AMBER / RED Margin Rule
+
+- **`GREEN`:** `band_min <= ghat_pct <= band_max` (`party_at_risk = "NONE"`).
+- **`AMBER`:** Outside the band, within `max(1.50 percentage points, 25% of nearest band edge)`.
+- **`RED`:** Beyond the `AMBER` margin, or at `0.00%` (`requires_acknowledgement = True`).
+
+### Fairness Rationale (Two-Sided Risk)
+
+- **Above Band (`party_at_risk = "JEWELLER"`):** Excessively high wastage risks unexplained gold loss to the jeweller.
+- **Below Band or `0%` (`party_at_risk = "KARIGAR"`):** Excessively low wastage forces the karigar (the economically weaker party) to absorb real workshop gold loss out of pocket. Flagging both directions protects both sides transparently.
+
+---
+
 ## Supported Job Statuses & Milestones
 
 | Enum | Values |

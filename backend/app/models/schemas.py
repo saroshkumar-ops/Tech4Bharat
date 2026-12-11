@@ -215,6 +215,29 @@ class IssueJobRequest(BaseModel):
     due_date: datetime
     scale_photo_path: str | None = None
     notes: str | None = None
+    wastage_acknowledged: bool = False
+
+
+class WastageCheck(BaseModel):
+    """Advisory wastage (ghat) policy evaluation for both jeweller and karigar."""
+
+    status: WastageStatus
+    direction: Literal["WITHIN", "ABOVE", "BELOW"]
+    craft_type: CraftType
+    band_min_pct: PctDecimal
+    band_max_pct: PctDecimal
+    ghat_pct: PctDecimal
+    allowed_ghat_g: WeightDecimal
+    band_min_g: WeightDecimal
+    band_max_g: WeightDecimal
+    excess_g: WeightDecimal
+    shortfall_g: WeightDecimal
+    excess_value_inr: MoneyDecimal | None = None
+    party_at_risk: Literal["NONE", "JEWELLER", "KARIGAR"]
+    message: str
+    requires_acknowledgement: bool
+    message_key: str
+    params: dict[str, str]
 
 
 class JobOut(BaseModel):
@@ -233,6 +256,7 @@ class JobOut(BaseModel):
     agreed_ghat_g: WeightDecimal
     wastage_status: WastageStatus
     wastage_note: str | None = None
+    wastage: WastageCheck | None = None
     piece_rate_wage: MoneyDecimal
     due_date: datetime
     status: JobStatus
