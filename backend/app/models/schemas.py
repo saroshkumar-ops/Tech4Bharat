@@ -268,6 +268,7 @@ class JobOut(BaseModel):
     returned_ornament_g: WeightDecimal | None = None
     returned_scrap_g: WeightDecimal | None = None
     variance_g: SignedWeightDecimal | None = None
+    return_revision: int = 0
     jeweller_approved_at: datetime | None = None
     karigar_approved_at: datetime | None = None
     settlement_hash: str | None = None
@@ -319,6 +320,7 @@ class ApprovalRequest(BaseModel):
     """Dual-party settlement sign-off request."""
 
     party: Literal["jeweller", "karigar"]
+    approving_revision: int | None = Field(default=None, ge=0)
 
 
 class KarigarOut(BaseModel):

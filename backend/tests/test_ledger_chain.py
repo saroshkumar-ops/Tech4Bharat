@@ -230,6 +230,35 @@ def test_issue_and_settlement_hashes() -> None:
     )
     assert s1 != s2
 
+    # Settlement hash binds to return_revision and differs across revisions
+    s_rev1 = compute_settlement_hash(
+        job_id="11111111-1111-4111-8111-111111111101",
+        issued_g=Decimal("54.250"),
+        ornament_g=Decimal("50.150"),
+        scrap_g=Decimal("2.201"),
+        agreed_ghat_g=Decimal("1.899"),
+        variance_g=Decimal("0.000"),
+        status="BALANCED",
+        jeweller_approved_at=j_app,
+        karigar_approved_at=k_app,
+        last_event_hash=chain[-1]["event_hash"],
+        return_revision=1,
+    )
+    s_rev2 = compute_settlement_hash(
+        job_id="11111111-1111-4111-8111-111111111101",
+        issued_g=Decimal("54.250"),
+        ornament_g=Decimal("50.150"),
+        scrap_g=Decimal("2.201"),
+        agreed_ghat_g=Decimal("1.899"),
+        variance_g=Decimal("0.000"),
+        status="BALANCED",
+        jeweller_approved_at=j_app,
+        karigar_approved_at=k_app,
+        last_event_hash=chain[-1]["event_hash"],
+        return_revision=2,
+    )
+    assert s_rev1 != s_rev2
+
 
 def test_demo_tamper_check_runs_and_catches_index_zero() -> None:
     """demo_tamper_check() verifies original chain passes and tampered chain fails at index 0."""

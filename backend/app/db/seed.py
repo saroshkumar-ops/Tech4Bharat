@@ -107,6 +107,7 @@ def _seed_job_with_events(
     returned_ornament_g: Decimal | None = None,
     returned_scrap_g: Decimal | None = None,
     variance_g: Decimal | None = None,
+    return_revision: int = 0,
     jeweller_approved_at: datetime | None = None,
     karigar_approved_at: datetime | None = None,
     events: list[tuple[LedgerEventType, dict[str, Any], datetime]],
@@ -148,6 +149,7 @@ def _seed_job_with_events(
         returned_ornament_g=returned_ornament_g,
         returned_scrap_g=returned_scrap_g,
         variance_g=variance_g,
+        return_revision=return_revision,
         jeweller_approved_at=jeweller_approved_at,
         karigar_approved_at=karigar_approved_at,
         created_at=first_ts,
@@ -468,6 +470,7 @@ def seed_database(db: Session) -> dict[str, int]:
             returned_ornament_g=ornament_ret,
             returned_scrap_g=scrap_ret,
             variance_g=variance,
+            return_revision=1,
             jeweller_approved_at=t_j_app,
             karigar_approved_at=t_k_app,
             events=[
@@ -489,6 +492,7 @@ def seed_database(db: Session) -> dict[str, int]:
                 (
                     LedgerEventType.RETURN_SUBMITTED,
                     {
+                        "return_revision": 1,
                         "returned_ornament_g": ornament_ret,
                         "returned_scrap_g": scrap_ret,
                         "variance_g": variance,

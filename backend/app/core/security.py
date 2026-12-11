@@ -201,16 +201,20 @@ def compute_settlement_hash(
     jeweller_approved_at: datetime | str,
     karigar_approved_at: datetime | str,
     last_event_hash: str,
+    return_revision: int = 0,
 ) -> str:
-    """Compute SHA-256 receipt hash over final reconciliation figures, both approvals, and chain tip."""
+    """Compute SHA-256 receipt hash over final reconciliation figures, revision, approvals, and chain tip."""
     if jeweller_approved_at is None or karigar_approved_at is None:
         raise ValueError("Both jeweller_approved_at and karigar_approved_at are required for settlement hash.")
     if not last_event_hash:
         raise ValueError("last_event_hash is required for settlement hash.")
+    if isinstance(return_revision, bool) or not isinstance(return_revision, int) or return_revision < 0:
+        raise ValueError("return_revision must be a non-negative integer.")
 
     status_str = status.value if isinstance(status, Enum) else str(status)
     envelope = {
         "job_id": job_id,
+        "return_revision": return_revision,
         "issued_g": _to_decimal_3dp(issued_g),
         "ornament_g": _to_decimal_3dp(ornament_g),
         "scrap_g": _to_decimal_3dp(scrap_g),

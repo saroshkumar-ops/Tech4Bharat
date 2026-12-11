@@ -16,12 +16,15 @@ from app.agents.settlement_agent import (
     ApprovalState,
     InvalidTransition,
     KariKoshStats,
+    ReturnState,
     SettlementInputError,
+    StaleApprovalRevision,
     TRANSITIONS,
     apply_approval,
     compute_kari_kosh_score,
     ghat_fairness_note,
     reconcile,
+    register_return,
     score_delta_for_settlement,
     transition,
 )
@@ -431,3 +434,87 @@ def test_loan_readiness_threshold_mapping() -> None:
     assert _loan_readiness_for_score(79) == "GOOD"
     assert _loan_readiness_for_score(80) == "EXCELLENT"
     assert _loan_readiness_for_score(100) == "EXCELLENT"
+
+
+def test_return_revision_and_approval_invalidation() -> None:
+    """Resubmitting a return bumps return_revision, clears prior approvals, and blocks stale-revision signoff."""
+    t0 = datetime(2026, 12, 11, 10, 0, tzinfo=timezone.utc)
+    t1 = t0 + timedelta(minutes=10)
+    t2 = t0 + timedelta(minutes=20)
+    t3 = t0 + timedelta(minutes=30)
+    t4 = t0 + timedelta(minutes=40)
+
+    # 1. Initial return from IN_PROGRESS -> revision 1
+    initial_job = {"status": JobStatus.IN_PROGRESS, "return_revision": 0}
+    ret1 = register_return(initial_job, Decimal("50.120"), Decimal("2.200"), t0)
+    assert isinstance(ret1, ReturnState)
+    assert ret1.status == JobStatus.RETURN_SUBMITTED
+    assert ret1.return_revision == 1
+    assert ret1.jeweller_approved_at is None
+    assert ret1.karigar_approved_at is None
+    assert ret1.settlement_hash is None
+
+    # Suppose it moves to PENDING_SETTLEMENT_APPROVAL (or DISPUTE_FLAGGED) and jeweller approves rev 1
+    rev1_pending = {
+        "status": JobStatus.DISPUTE_FLAGGED,
+        "return_revision": ret1.return_revision,
+        "jeweller_approved_at": None,
+        "karigar_approved_at": None,
+        "settlement_hash": "old_hash",
+    }
+    rev1_j_approved = apply_approval(rev1_pending, "jeweller", t1, approving_revision=1)
+    assert rev1_j_approved.jeweller_approved_at == t1
+    assert rev1_j_approved.both_approved is False
+    assert rev1_j_approved.return_revision == 1
+
+    # 2. Resubmitting a corrected return clears prior jeweller approval and bumps revision to 2
+    ret2 = register_return(
+        {
+            "status": rev1_j_approved.status,
+            "return_revision": rev1_j_approved.return_revision,
+            "jeweller_approved_at": rev1_j_approved.jeweller_approved_at,
+            "karigar_approved_at": None,
+            "settlement_hash": "stale_hash",
+        },
+        Decimal("50.150"),
+        Decimal("2.201"),
+        t2,
+    )
+    assert ret2.status == JobStatus.RETURN_SUBMITTED
+    assert ret2.return_revision == 2
+    assert ret2.returned_ornament_g == Decimal("50.150")
+    assert ret2.returned_scrap_g == Decimal("2.201")
+    assert ret2.jeweller_approved_at is None
+    assert ret2.karigar_approved_at is None
+    assert ret2.settlement_hash is None
+
+    # After reconciliation moves rev 2 to PENDING_SETTLEMENT_APPROVAL:
+    rev2_pending = ApprovalState(
+        status=JobStatus.PENDING_SETTLEMENT_APPROVAL,
+        jeweller_approved_at=ret2.jeweller_approved_at,
+        karigar_approved_at=ret2.karigar_approved_at,
+        return_revision=ret2.return_revision,
+    )
+
+    # A stale revision-1 approval MUST be rejected (cannot settle revision 2!)
+    with pytest.raises(StaleApprovalRevision):
+        apply_approval(rev2_pending, "karigar", t3, approving_revision=1)
+
+    # Even if one party approves rev 2, rev 1 from the other party cannot settle it
+    rev2_j = apply_approval(rev2_pending, "jeweller", t3, approving_revision=2)
+    assert rev2_j.both_approved is False
+    assert rev2_j.status == JobStatus.PENDING_SETTLEMENT_APPROVAL
+    with pytest.raises(StaleApprovalRevision):
+        apply_approval(rev2_j, "karigar", t4, approving_revision=1)
+
+    # Both parties approving revision 2 settles cleanly
+    rev2_settled = apply_approval(rev2_j, "karigar", t4, approving_revision=2)
+    assert rev2_settled.both_approved is True
+    assert rev2_settled.status == JobStatus.SETTLED
+    assert rev2_settled.return_revision == 2
+
+    # Cannot record a return on PENDING_KARIGAR_SIGN or SETTLED
+    with pytest.raises(InvalidTransition):
+        register_return({"status": JobStatus.PENDING_KARIGAR_SIGN, "return_revision": 0}, Decimal("1.000"), Decimal("0.000"), t0)
+    with pytest.raises(InvalidTransition):
+        register_return({"status": JobStatus.SETTLED, "return_revision": 2}, Decimal("50.150"), Decimal("2.201"), t0)
