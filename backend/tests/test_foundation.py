@@ -389,3 +389,38 @@ def test_auto_seed_defaults_off_in_production(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv("AUTO_SEED", "true")
     assert Settings(_env_file=None).AUTO_SEED is True
 
+
+def test_postgres_immutability_triggers_emitted_in_init_db(monkeypatch: pytest.MonkeyPatch) -> None:
+    """init_db installs idempotent PostgreSQL append-only triggers when dialect is postgresql."""
+    executed_sql: list[str] = []
+
+    class _FakeConn:
+        def execute(self, stmt, *args, **kwargs) -> None:
+            executed_sql.append(str(stmt))
+
+    class _FakeBegin:
+        def __enter__(self) -> _FakeConn:
+            return _FakeConn()
+
+        def __exit__(self, *args) -> None:
+            return None
+
+    class _FakeDialect:
+        name = "postgresql"
+
+    class _FakePgEngine:
+        dialect = _FakeDialect()
+
+        def begin(self) -> _FakeBegin:
+            return _FakeBegin()
+
+    monkeypatch.setattr(Base.metadata, "create_all", lambda bind=None: None)
+    init_db(_FakePgEngine())  # type: ignore[arg-type]
+
+    assert len(executed_sql) == 3
+    assert "CREATE OR REPLACE FUNCTION prevent_ledger_events_mutation()" in executed_sql[0]
+    assert "RAISE EXCEPTION" in executed_sql[0]
+    assert "DROP TRIGGER IF EXISTS trg_ledger_events_no_update_delete ON ledger_events" in executed_sql[1]
+    assert "CREATE TRIGGER trg_ledger_events_no_update_delete" in executed_sql[2]
+    assert "BEFORE UPDATE OR DELETE ON ledger_events" in executed_sql[2]
+

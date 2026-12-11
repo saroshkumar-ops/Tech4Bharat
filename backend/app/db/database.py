@@ -21,6 +21,7 @@ from sqlalchemy import (
     create_engine,
     event,
     select,
+    text,
 )
 from sqlalchemy.engine import Dialect, Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
@@ -262,6 +263,25 @@ event.listen(
     _SQLITE_IMMUTABLE_DELETE_TRIGGER.execute_if(dialect="sqlite"),
 )
 
+_PG_IMMUTABLE_FUNCTION_SQL = """
+CREATE OR REPLACE FUNCTION prevent_ledger_events_mutation()
+RETURNS TRIGGER AS $$
+BEGIN
+    RAISE EXCEPTION 'ledger_events is append-only and cannot be %', TG_OP;
+END;
+$$ LANGUAGE plpgsql;
+"""
+
+_PG_DROP_IMMUTABLE_TRIGGER_SQL = """
+DROP TRIGGER IF EXISTS trg_ledger_events_no_update_delete ON ledger_events;
+"""
+
+_PG_CREATE_IMMUTABLE_TRIGGER_SQL = """
+CREATE TRIGGER trg_ledger_events_no_update_delete
+BEFORE UPDATE OR DELETE ON ledger_events
+FOR EACH ROW EXECUTE FUNCTION prevent_ledger_events_mutation();
+"""
+
 
 def build_engine(database_url: str | None = None) -> Engine:
     """Create a SQLAlchemy engine configured for SQLite or Postgres."""
@@ -290,7 +310,13 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expi
 
 def init_db(target_engine: Engine | None = None) -> None:
     """Create all database tables and append-only triggers if they do not exist."""
-    Base.metadata.create_all(bind=target_engine or engine)
+    eng = target_engine or engine
+    Base.metadata.create_all(bind=eng)
+    if eng.dialect.name == "postgresql":
+        with eng.begin() as conn:
+            conn.execute(text(_PG_IMMUTABLE_FUNCTION_SQL))
+            conn.execute(text(_PG_DROP_IMMUTABLE_TRIGGER_SQL))
+            conn.execute(text(_PG_CREATE_IMMUTABLE_TRIGGER_SQL))
 
 
 def get_db() -> Generator[Session, None, None]:
