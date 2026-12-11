@@ -13,6 +13,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.agents.wastage_agent import check_wastage
 from app.core.security import GENESIS_HASH, compute_ledger_event_hash
 from app.db.database import (
     Jeweller,
@@ -229,22 +230,23 @@ def seed_database(db: Session) -> dict[str, int]:
 
     now = datetime.now(timezone.utc)
 
-    # 1. Primary Demo Job: EXACT numbers (54.250g, 22K, Temple Bangles, CASTING, 3.5% -> 1.899g)
+    # 1. Primary Demo Job: EXACT numbers (54.250g, 22K, Temple Bangles, PLAIN_HANDCRAFTED, 3.5% -> 1.899g)
     demo_issued = Decimal("54.250")
     demo_pct = Decimal("3.50")
     demo_ghat = compute_agreed_ghat_g(demo_issued, demo_pct)  # Decimal("1.899")
+    demo_wastage = check_wastage(CraftType.PLAIN_HANDCRAFTED, demo_pct, demo_issued)
     if _seed_job_with_events(
         db,
         job_id="11111111-1111-4111-8111-111111111101",
         jeweller_id=jeweller.id,
         karigar_id=ramesh.id,
         ornament_type="Temple Bangles",
-        craft_type=CraftType.CASTING,
+        craft_type=CraftType.PLAIN_HANDCRAFTED,
         purity_karat="22K",
         issued_weight_g=demo_issued,
         agreed_ghat_pct=demo_pct,
-        wastage_status=WastageStatus.GREEN,
-        wastage_note="Approved 3.50% ghat for intricate Temple Bangles casting.",
+        wastage_status=demo_wastage.status,
+        wastage_note=demo_wastage.message,
         piece_rate_wage=Decimal("4500.00"),
         due_date=now + timedelta(days=4),
         status=JobStatus.PENDING_KARIGAR_SIGN,
@@ -260,7 +262,7 @@ def seed_database(db: Session) -> dict[str, int]:
                     "jeweller": "Lakshmi Jewellers",
                     "karigar_id": ramesh.id,
                     "ornament_type": "Temple Bangles",
-                    "craft_type": CraftType.CASTING.value,
+                    "craft_type": CraftType.PLAIN_HANDCRAFTED.value,
                     "purity_karat": "22K",
                     "issued_weight_g": demo_issued,
                     "agreed_ghat_pct": demo_pct,

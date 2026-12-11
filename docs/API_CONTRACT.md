@@ -62,31 +62,66 @@ Accepts `multipart/form-data` with field `file` (scale / handwritten chit image)
   "jeweller_id": 1,
   "karigar_id": 1,
   "ornament_type": "Temple Bangles",
-  "craft_type": "CASTING",
+  "craft_type": "PLAIN_HANDCRAFTED",
   "purity_karat": "22K",
   "issued_weight_g": "54.250",
   "agreed_ghat_pct": "3.50",
   "piece_rate_wage": "4500.00",
   "due_date": "2026-12-15T18:00:00Z",
   "scale_photo_path": "/uploads/scale_54250.jpg",
-  "notes": "Wedding set pair"
+  "notes": "Wedding set pair",
+  "wastage_acknowledged": false
 }
 ```
 
-**Response `201 Created` (`JobOut`):**
+**Response `201 Created` (`JobOut`, GREEN Wastage Example):**
 ```json
 {
   "id": "11111111-1111-4111-8111-111111111101",
   "jeweller_id": 1,
   "karigar_id": 1,
   "ornament_type": "Temple Bangles",
-  "craft_type": "CASTING",
+  "craft_type": "PLAIN_HANDCRAFTED",
   "purity_karat": "22K",
   "issued_weight_g": "54.250",
   "agreed_ghat_pct": "3.50",
   "agreed_ghat_g": "1.899",
   "wastage_status": "GREEN",
-  "wastage_note": "Approved 3.50% ghat for intricate Temple Bangles casting.",
+  "wastage_note": "3.50% ghat is within the usual 3.00-4.00% for plain handcrafted work (1.899g vs usual 1.628-2.170g on 54.250g).",
+  "wastage": {
+    "status": "GREEN",
+    "direction": "WITHIN",
+    "craft_type": "PLAIN_HANDCRAFTED",
+    "band_min_pct": "3.00",
+    "band_max_pct": "4.00",
+    "ghat_pct": "3.50",
+    "allowed_ghat_g": "1.899",
+    "band_min_g": "1.628",
+    "band_max_g": "2.170",
+    "excess_g": "0.000",
+    "shortfall_g": "0.000",
+    "excess_value_inr": null,
+    "party_at_risk": "NONE",
+    "message": "3.50% ghat is within the usual 3.00-4.00% for plain handcrafted work (1.899g vs usual 1.628-2.170g on 54.250g).",
+    "requires_acknowledgement": false,
+    "message_key": "wastage.within_band",
+    "params": {
+      "status": "GREEN",
+      "direction": "WITHIN",
+      "craft_type": "PLAIN_HANDCRAFTED",
+      "craft_label": "plain handcrafted",
+      "ghat_pct": "3.50",
+      "band_min_pct": "3.00",
+      "band_max_pct": "4.00",
+      "issued_weight_g": "54.250",
+      "allowed_ghat_g": "1.899",
+      "band_min_g": "1.628",
+      "band_max_g": "2.170",
+      "excess_g": "0.000",
+      "shortfall_g": "0.000",
+      "party_at_risk": "NONE"
+    }
+  },
   "piece_rate_wage": "4500.00",
   "due_date": "2026-12-15T18:00:00Z",
   "status": "PENDING_KARIGAR_SIGN",
@@ -103,6 +138,45 @@ Accepts `multipart/form-data` with field `file` (scale / handwritten chit image)
   "settlement_hash": null,
   "created_at": "2026-12-11T11:11:00Z",
   "updated_at": "2026-12-11T11:11:00Z"
+}
+```
+
+**`wastage` Object Snippet (`RED` Guardrail Example — `12.00%` on `CASTING`, `54.250g`):**
+```json
+{
+  "status": "RED",
+  "direction": "ABOVE",
+  "craft_type": "CASTING",
+  "band_min_pct": "1.50",
+  "band_max_pct": "2.50",
+  "ghat_pct": "12.00",
+  "allowed_ghat_g": "6.510",
+  "band_min_g": "0.814",
+  "band_max_g": "1.356",
+  "excess_g": "5.154",
+  "shortfall_g": "0.000",
+  "excess_value_inr": "41232.00",
+  "party_at_risk": "JEWELLER",
+  "message": "12.00% ghat is well above the usual 1.50-2.50% for casting. On 54.250g this allows 6.510g of loss, 5.154g more than the band maximum. Please review before issuing.",
+  "requires_acknowledgement": true,
+  "message_key": "wastage.above_band",
+  "params": {
+    "status": "RED",
+    "direction": "ABOVE",
+    "craft_type": "CASTING",
+    "craft_label": "casting",
+    "ghat_pct": "12.00",
+    "band_min_pct": "1.50",
+    "band_max_pct": "2.50",
+    "issued_weight_g": "54.250",
+    "allowed_ghat_g": "6.510",
+    "band_min_g": "0.814",
+    "band_max_g": "1.356",
+    "excess_g": "5.154",
+    "shortfall_g": "0.000",
+    "party_at_risk": "JEWELLER",
+    "excess_value_inr": "41232.00"
+  }
 }
 ```
 
@@ -259,13 +333,14 @@ Provides full karigar account access and KariKosh credit-readiness metrics.
         "jeweller_id": 1,
         "karigar_id": 1,
         "ornament_type": "Temple Bangles",
-        "craft_type": "CASTING",
+        "craft_type": "PLAIN_HANDCRAFTED",
         "purity_karat": "22K",
         "issued_weight_g": "54.250",
         "agreed_ghat_pct": "3.50",
         "agreed_ghat_g": "1.899",
         "wastage_status": "GREEN",
-        "wastage_note": "Approved 3.50% ghat for intricate Temple Bangles casting.",
+        "wastage_note": "3.50% ghat is within the usual 3.00-4.00% for plain handcrafted work (1.899g vs usual 1.628-2.170g on 54.250g).",
+        "wastage": null,
         "piece_rate_wage": "4500.00",
         "due_date": "2026-12-15T18:00:00Z",
         "status": "PENDING_KARIGAR_SIGN",
@@ -303,7 +378,7 @@ Returns all immutable, SHA-256 hash-chained `LedgerEventOut` records across jobs
     "id": 1,
     "job_id": "11111111-1111-4111-8111-111111111101",
     "event_type": "JOB_ISSUED",
-    "payload_json": "{\"agreed_ghat_g\":\"1.899\",\"agreed_ghat_pct\":\"3.50\",\"craft_type\":\"CASTING\",\"issued_weight_g\":\"54.250\",\"jeweller\":\"Lakshmi Jewellers\",\"karigar_id\":1,\"ornament_type\":\"Temple Bangles\",\"piece_rate_wage\":\"4500.00\",\"purity_karat\":\"22K\"}",
+    "payload_json": "{\"agreed_ghat_g\":\"1.899\",\"agreed_ghat_pct\":\"3.50\",\"craft_type\":\"PLAIN_HANDCRAFTED\",\"issued_weight_g\":\"54.250\",\"jeweller\":\"Lakshmi Jewellers\",\"karigar_id\":1,\"ornament_type\":\"Temple Bangles\",\"piece_rate_wage\":\"4500.00\",\"purity_karat\":\"22K\"}",
     "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
     "event_hash": "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b1a0f9e8d",
     "created_at": "2026-12-11T11:11:00Z"
