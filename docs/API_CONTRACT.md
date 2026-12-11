@@ -89,6 +89,7 @@ Accepts `multipart/form-data` with field `file` (scale / handwritten chit image)
   "wastage_status": "GREEN",
   "wastage_note": "3.50% ghat is within the usual 3.00-4.00% for plain handcrafted work (1.899g vs usual 1.628-2.170g on 54.250g).",
   "wastage": {
+    "policy_version": "2026.12.1-indicative",
     "status": "GREEN",
     "direction": "WITHIN",
     "craft_type": "PLAIN_HANDCRAFTED",
@@ -106,6 +107,7 @@ Accepts `multipart/form-data` with field `file` (scale / handwritten chit image)
     "requires_acknowledgement": false,
     "message_key": "wastage.within_band",
     "params": {
+      "policy_version": "2026.12.1-indicative",
       "status": "GREEN",
       "direction": "WITHIN",
       "craft_type": "PLAIN_HANDCRAFTED",
@@ -144,6 +146,7 @@ Accepts `multipart/form-data` with field `file` (scale / handwritten chit image)
 **`wastage` Object Snippet (`RED` Guardrail Example — `12.00%` on `CASTING`, `54.250g`):**
 ```json
 {
+  "policy_version": "2026.12.1-indicative",
   "status": "RED",
   "direction": "ABOVE",
   "craft_type": "CASTING",
@@ -161,6 +164,7 @@ Accepts `multipart/form-data` with field `file` (scale / handwritten chit image)
   "requires_acknowledgement": true,
   "message_key": "wastage.above_band",
   "params": {
+    "policy_version": "2026.12.1-indicative",
     "status": "RED",
     "direction": "ABOVE",
     "craft_type": "CASTING",

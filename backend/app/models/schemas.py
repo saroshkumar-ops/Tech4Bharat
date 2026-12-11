@@ -221,6 +221,7 @@ class IssueJobRequest(BaseModel):
 class WastageCheck(BaseModel):
     """Advisory wastage (ghat) policy evaluation for both jeweller and karigar."""
 
+    policy_version: str = "2026.12.1-indicative"
     status: WastageStatus
     direction: Literal["WITHIN", "ABOVE", "BELOW"]
     craft_type: CraftType

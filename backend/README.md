@@ -81,7 +81,7 @@ DATABASE_URL=postgresql+psycopg2://user:password@localhost:5432/swarnasetu
 
 ## Wastage Policy (Task D)
 
-The Wastage (Ghat) Policy Engine (`app/agents/wastage_agent.py`) is **strictly advisory**: it informs both parties before gold issuance without blocking jobs or overriding human approval.
+The Wastage (Ghat) Policy Engine (`app/agents/wastage_agent.py`, `POLICY_VERSION = "2026.12.1-indicative"`) is **strictly advisory**: it informs both parties before gold issuance without blocking jobs or overriding human approval. Every `WastageCheck` carries `policy_version` (and includes it in `params`) for audit provenance.
 
 ### Indicative Fair Ghat Bands
 
@@ -92,7 +92,7 @@ The Wastage (Ghat) Policy Engine (`app/agents/wastage_agent.py`) is **strictly a
 | `FILIGREE` | `6.00% – 9.00%` |
 | `STONE_SETTING` | `6.00% – 9.00%` |
 
-*(Note: These bands are indicative benchmarks from the PS 2.2 brief and must be validated with working karigars and jewellers in the field; they are never presented as legal or industry standards.)*
+*(Note: These bands are indicative benchmarks from the PS 2.2 brief—not validated industry or legal standards—and must be field-validated with working karigars and jewellers.)*
 
 ### AMBER / RED Margin Rule
 
