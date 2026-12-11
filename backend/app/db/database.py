@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import random
+import time
 import uuid
 from collections.abc import Generator, Mapping
 from datetime import datetime, timezone
@@ -18,11 +20,14 @@ from sqlalchemy import (
     String,
     Text,
     TypeDecorator,
+    UniqueConstraint,
     create_engine,
     event,
     select,
+    text,
 )
 from sqlalchemy.engine import Dialect, Engine
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
 from app.core.config import settings
@@ -86,6 +91,33 @@ class DecimalStr(TypeDecorator[Decimal]):
         return Decimal(str(value))
 
 
+class UTCDateTime(TypeDecorator[datetime]):
+    """Normalize aware datetimes to UTC on bind and re-attach timezone.utc on read."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value: Any, dialect: Dialect) -> datetime | None:
+        """Reject naive datetimes and convert aware datetimes to UTC before DB write."""
+        if value is None:
+            return None
+        if not isinstance(value, datetime):
+            raise TypeError(f"Expected datetime for UTCDateTime, got {type(value).__name__}.")
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("Naive datetime is not permitted in UTCDateTime; provide a timezone-aware datetime.")
+        return value.astimezone(timezone.utc)
+
+    def process_result_value(self, value: Any, dialect: Dialect) -> datetime | None:
+        """Re-attach UTC tzinfo when backends like SQLite strip timezone metadata."""
+        if value is None:
+            return None
+        if isinstance(value, str):
+            value = datetime.fromisoformat(value)
+        if value.tzinfo is None or value.utcoffset() is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+
+
 class Base(DeclarativeBase):
     """Declarative base for all SwarnaSetu ORM models."""
 
@@ -98,7 +130,7 @@ class Jeweller(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     phone: Mapped[str] = mapped_column(String(20), nullable=False, unique=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
 
     jobs: Mapped[list[JobOrder]] = relationship(back_populates="jeweller")
 
@@ -125,7 +157,7 @@ class Karigar(Base):
         default=Decimal("0.000"),
     )
     on_time_deliveries: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
 
     jobs: Mapped[list[JobOrder]] = relationship(back_populates="karigar")
 
@@ -161,7 +193,7 @@ class JobOrder(Base):
         nullable=False,
         default=Decimal("0.00"),
     )
-    due_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    due_date: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
     status: Mapped[JobStatus] = mapped_column(
         SAEnum(JobStatus, native_enum=False, length=40),
         nullable=False,
@@ -179,12 +211,12 @@ class JobOrder(Base):
     returned_ornament_g: Mapped[Decimal | None] = mapped_column(DecimalStr(places=3), nullable=True)
     returned_scrap_g: Mapped[Decimal | None] = mapped_column(DecimalStr(places=3), nullable=True)
     variance_g: Mapped[Decimal | None] = mapped_column(DecimalStr(places=3), nullable=True)
-    jeweller_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    karigar_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    jeweller_approved_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    karigar_approved_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     settlement_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
+        UTCDateTime(),
         nullable=False,
         default=utc_now,
         onupdate=utc_now,
@@ -204,6 +236,7 @@ class LedgerEvent(Base):
     __tablename__ = "ledger_events"
     __table_args__ = (
         Index("ix_ledger_events_job_id", "job_id"),
+        UniqueConstraint("job_id", "prev_hash", name="uq_ledger_events_job_prev_hash"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -215,7 +248,7 @@ class LedgerEvent(Base):
     payload_json: Mapped[str] = mapped_column(Text, nullable=False)
     prev_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     event_hash: Mapped[str] = mapped_column(String(64), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
 
     job: Mapped[JobOrder] = relationship(back_populates="ledger_events")
 
@@ -262,6 +295,25 @@ event.listen(
     _SQLITE_IMMUTABLE_DELETE_TRIGGER.execute_if(dialect="sqlite"),
 )
 
+_PG_IMMUTABLE_FUNCTION_SQL = """
+CREATE OR REPLACE FUNCTION prevent_ledger_events_mutation()
+RETURNS TRIGGER AS $$
+BEGIN
+    RAISE EXCEPTION 'ledger_events is append-only and cannot be %', TG_OP;
+END;
+$$ LANGUAGE plpgsql;
+"""
+
+_PG_DROP_IMMUTABLE_TRIGGER_SQL = """
+DROP TRIGGER IF EXISTS trg_ledger_events_no_update_delete ON ledger_events;
+"""
+
+_PG_CREATE_IMMUTABLE_TRIGGER_SQL = """
+CREATE TRIGGER trg_ledger_events_no_update_delete
+BEFORE UPDATE OR DELETE ON ledger_events
+FOR EACH ROW EXECUTE FUNCTION prevent_ledger_events_mutation();
+"""
+
 
 def build_engine(database_url: str | None = None) -> Engine:
     """Create a SQLAlchemy engine configured for SQLite or Postgres."""
@@ -269,7 +321,7 @@ def build_engine(database_url: str | None = None) -> Engine:
     if url.startswith("sqlite"):
         eng = create_engine(
             url,
-            connect_args={"check_same_thread": False},
+            connect_args={"check_same_thread": False, "timeout": 15},
             future=True,
         )
 
@@ -277,6 +329,7 @@ def build_engine(database_url: str | None = None) -> Engine:
         def _set_sqlite_pragma(dbapi_connection: Any, connection_record: Any) -> None:
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.execute("PRAGMA busy_timeout=5000")
             cursor.close()
 
         return eng
@@ -290,7 +343,17 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expi
 
 def init_db(target_engine: Engine | None = None) -> None:
     """Create all database tables and append-only triggers if they do not exist."""
-    Base.metadata.create_all(bind=target_engine or engine)
+    eng = target_engine or engine
+    Base.metadata.create_all(bind=eng)
+    if eng.dialect.name == "sqlite":
+        with eng.begin() as conn:
+            conn.execute(text(_SQLITE_IMMUTABLE_UPDATE_TRIGGER.statement))
+            conn.execute(text(_SQLITE_IMMUTABLE_DELETE_TRIGGER.statement))
+    elif eng.dialect.name == "postgresql":
+        with eng.begin() as conn:
+            conn.execute(text(_PG_IMMUTABLE_FUNCTION_SQL))
+            conn.execute(text(_PG_DROP_IMMUTABLE_TRIGGER_SQL))
+            conn.execute(text(_PG_CREATE_IMMUTABLE_TRIGGER_SQL))
 
 
 def get_db() -> Generator[Session, None, None]:
@@ -309,30 +372,68 @@ def append_ledger_event(
     event_type: LedgerEventType,
     payload: Mapping[str, Any],
     created_at: datetime | None = None,
+    max_retries: int = 8,
 ) -> LedgerEvent:
-    """Append a hash-chained event to `ledger_events` for the specified job."""
-    latest_hash = db.scalar(
-        select(LedgerEvent.event_hash)
-        .where(LedgerEvent.job_id == job_id)
-        .order_by(LedgerEvent.id.desc())
-        .limit(1)
-    )
-    prev_hash = latest_hash if latest_hash is not None else GENESIS_HASH
+    """Append a hash-chained event to `ledger_events` for the specified job.
+
+    Serializes concurrent appends per job using row-level locking on PostgreSQL
+    (`SELECT ... FOR UPDATE`), `UNIQUE(job_id, prev_hash)` enforcement, and bounded
+    optimistic retries on `IntegrityError` or SQLite lock contention.
+    """
     payload_str = canonical_json(payload)
-    event_hash = compute_ledger_event_hash(
-        job_id=job_id,
-        event_type=event_type,
-        payload=payload_str,
-        prev_hash=prev_hash,
-    )
-    record = LedgerEvent(
-        job_id=job_id,
-        event_type=event_type,
-        payload_json=payload_str,
-        prev_hash=prev_hash,
-        event_hash=event_hash,
-        created_at=created_at or utc_now(),
-    )
-    db.add(record)
-    db.flush()
-    return record
+    event_ts = created_at or utc_now()
+    dialect_name = db.bind.dialect.name if db.bind is not None else ""
+    has_caller_pending = bool(db.new or db.dirty or db.deleted)
+
+    for attempt in range(max_retries):
+        try:
+            if dialect_name == "postgresql":
+                db.execute(
+                    select(JobOrder.id).where(JobOrder.id == job_id).with_for_update()
+                ).one_or_none()
+
+            latest_hash = db.scalar(
+                select(LedgerEvent.event_hash)
+                .where(LedgerEvent.job_id == job_id)
+                .order_by(LedgerEvent.id.desc())
+                .limit(1)
+            )
+            prev_hash = latest_hash if latest_hash is not None else GENESIS_HASH
+            event_hash = compute_ledger_event_hash(
+                job_id=job_id,
+                event_type=event_type,
+                payload=payload_str,
+                prev_hash=prev_hash,
+            )
+            record = LedgerEvent(
+                job_id=job_id,
+                event_type=event_type,
+                payload_json=payload_str,
+                prev_hash=prev_hash,
+                event_hash=event_hash,
+                created_at=event_ts,
+            )
+            with db.begin_nested():
+                db.add(record)
+                db.flush()
+            return record
+        except OperationalError as exc:
+            if "locked" not in str(exc).lower() and "busy" not in str(exc).lower():
+                raise
+            if not has_caller_pending:
+                db.rollback()
+            if attempt == max_retries - 1:
+                raise RuntimeError(
+                    f"Failed to append ledger event for job {job_id!r} after {max_retries} attempts due to lock contention."
+                ) from exc
+            time.sleep(0.01 * (attempt + 1) + random.uniform(0.002, 0.01))
+        except IntegrityError as exc:
+            if not has_caller_pending:
+                db.rollback()
+            if attempt == max_retries - 1:
+                raise RuntimeError(
+                    f"Failed to append ledger event for job {job_id!r} after {max_retries} attempts due to concurrent chain update."
+                ) from exc
+            time.sleep(0.005 * (attempt + 1) + random.uniform(0.001, 0.008))
+
+    raise RuntimeError(f"Exhausted retries appending ledger event for job {job_id!r}.")
