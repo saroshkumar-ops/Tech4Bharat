@@ -5,8 +5,11 @@ from __future__ import annotations
 import copy
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import sessionmaker
 
 from app.core.security import (
     GENESIS_HASH,
@@ -19,6 +22,9 @@ from app.core.security import (
     sha256_hex,
     verify_chain,
 )
+from app.db.database import JobOrder, LedgerEvent, build_engine, init_db
+from app.db.seed import seed_database
+from app.models.schemas import LedgerEventOut
 
 
 def _sample_chain() -> list[dict]:
@@ -232,3 +238,78 @@ def test_demo_tamper_check_runs_and_catches_index_zero() -> None:
     assert before.length == 4
     assert after.valid is False
     assert after.first_broken_index == 0
+
+
+def test_verify_chain_persisted_db_ledger_events(tmp_path: Path) -> None:
+    """Persisted LedgerEvent ORM rows from seed_database verify cleanly with verify_chain()."""
+    db_file = tmp_path / "verify_db_chain.db"
+    eng = build_engine(f"sqlite:///{db_file.as_posix()}")
+    init_db(eng)
+    TestingSession = sessionmaker(bind=eng, autoflush=False, autocommit=False)
+    with TestingSession() as session:
+        seed_database(session)
+        jobs = session.scalars(select(JobOrder)).all()
+        assert len(jobs) == 8
+        for job in jobs:
+            events = session.scalars(
+                select(LedgerEvent).where(LedgerEvent.job_id == job.id).order_by(LedgerEvent.id)
+            ).all()
+            res = verify_chain(events)
+            assert res.valid is True
+            assert res.length == len(events)
+
+        # Tampering with a serialized LedgerEventOut breaks verification at the exact index
+        settled_events = session.scalars(
+            select(LedgerEvent)
+            .where(LedgerEvent.job_id == "11111111-1111-4111-8111-111111111104")
+            .order_by(LedgerEvent.id)
+        ).all()
+        exported = [LedgerEventOut.model_validate(ev).model_dump() for ev in settled_events]
+        assert verify_chain(exported).valid is True
+        exported[2]["payload_json"] = '{"tampered":true}'
+        tampered_res = verify_chain(exported)
+        assert tampered_res.valid is False
+        assert tampered_res.first_broken_index == 2
+    eng.dispose()
+
+
+def test_verify_chain_rejects_job_id_tampering() -> None:
+    """Changing job_id on any event fails verification (hash mismatch or job association mismatch)."""
+    chain_a = _sample_chain()
+
+    tampered_0 = copy.deepcopy(chain_a)
+    tampered_0[0]["job_id"] = "99999999-9999-4999-8999-999999999999"
+    res_0 = verify_chain(tampered_0)
+    assert res_0.valid is False
+    assert res_0.first_broken_index == 0
+
+    tampered_1 = copy.deepcopy(chain_a)
+    tampered_1[1]["job_id"] = "99999999-9999-4999-8999-999999999999"
+    res_1 = verify_chain(tampered_1)
+    assert res_1.valid is False
+    assert res_1.first_broken_index == 1
+
+
+def test_verify_chain_requires_exact_genesis_hash_and_valid_hash_types() -> None:
+    """Index 0 rejects empty/None genesis prev_hash; non-string hashes fail without TypeError."""
+    for bad_genesis in ("", None, 123, "a" * 64):
+        tampered = copy.deepcopy(_sample_chain())
+        tampered[0]["prev_hash"] = bad_genesis
+        res = verify_chain(tampered)
+        assert res.valid is False
+        assert res.first_broken_index == 0
+        assert res.reason is not None
+
+    # Non-string event_hash and prev_hash at index 1 fail gracefully without TypeError
+    for bad_hash in (None, 12345):
+        tampered_ev_hash = copy.deepcopy(_sample_chain())
+        tampered_ev_hash[1]["event_hash"] = bad_hash
+        res_ev = verify_chain(tampered_ev_hash)
+        assert res_ev.valid is False
+        assert res_ev.first_broken_index == 1
+
+        tampered_prev = copy.deepcopy(_sample_chain())
+        tampered_prev[1]["prev_hash"] = bad_hash
+        res_prev = verify_chain(tampered_prev)
+        assert res_prev.valid is False
+        assert res_prev.first_broken_index == 1

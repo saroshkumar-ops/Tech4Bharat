@@ -155,16 +155,20 @@ def compute_event_hash(
     event_type: str | Enum,
     payload: Mapping[str, Any] | str,
     created_at: datetime | str,
+    *,
+    job_id: str | None = None,
 ) -> str:
     """Compute the SHA-256 link hash for a ledger event chained to prev_hash."""
     event_type_str = event_type.value if isinstance(event_type, Enum) else str(event_type)
     payload_obj = json.loads(payload) if isinstance(payload, str) else payload
-    envelope = {
-        "prev_hash": prev_hash if prev_hash else GENESIS_HASH,
+    envelope: dict[str, Any] = {
+        "prev_hash": prev_hash if prev_hash is not None else GENESIS_HASH,
         "event_type": event_type_str,
         "payload": payload_obj,
         "created_at": _to_utc_iso(created_at),
     }
+    if job_id is not None:
+        envelope["job_id"] = job_id
     return sha256_hex(canonical_json(envelope))
 
 
@@ -249,6 +253,7 @@ def append_event(
         event_type=event_type_str,
         payload=normalized_payload,
         created_at=created_at_iso,
+        job_id=resolved_job_id,
     )
 
     event_dict: dict[str, Any] = {
@@ -263,29 +268,44 @@ def append_event(
     return event_dict
 
 
-def _read_event_fields(ev: Mapping[str, Any] | Any) -> tuple[str | None, str, Any, Any, str]:
-    """Extract (prev_hash, event_type, payload, created_at, event_hash) from dict or ORM/Pydantic event."""
+def _short_preview(value: Any) -> str:
+    """Safely format a hash value for diagnostic messages without assuming str."""
+    if isinstance(value, str):
+        return f"{value[:12]}..."
+    return repr(value)
+
+
+def _read_event_fields(
+    ev: Mapping[str, Any] | Any,
+) -> tuple[Any, str, Any, Any, Any, str | None, bool]:
+    """Extract event fields and detect whether the event uses persisted `payload_json` format."""
     if isinstance(ev, Mapping):
         prev_hash = ev.get("prev_hash")
         event_type = ev["event_type"]
         if "payload" in ev:
             payload = ev["payload"]
+            is_persisted = False
         else:
             payload = ev["payload_json"]
+            is_persisted = True
         created_at = ev["created_at"]
         event_hash = ev["event_hash"]
+        job_id = ev.get("job_id")
     else:
         prev_hash = getattr(ev, "prev_hash", None)
         event_type = getattr(ev, "event_type")
         if hasattr(ev, "payload"):
             payload = getattr(ev, "payload")
+            is_persisted = False
         else:
             payload = getattr(ev, "payload_json")
+            is_persisted = True
         created_at = getattr(ev, "created_at")
         event_hash = getattr(ev, "event_hash")
+        job_id = getattr(ev, "job_id", None)
 
     event_type_str = event_type.value if isinstance(event_type, Enum) else str(event_type)
-    return prev_hash, event_type_str, payload, created_at, event_hash
+    return prev_hash, event_type_str, payload, created_at, event_hash, job_id, is_persisted
 
 
 def verify_chain(events: Sequence[Mapping[str, Any] | Any]) -> ChainVerification:
@@ -295,9 +315,11 @@ def verify_chain(events: Sequence[Mapping[str, Any] | Any]) -> ChainVerification
         return ChainVerification(valid=True, length=0, first_broken_index=None, reason=None)
 
     expected_prev = GENESIS_HASH
+    expected_job_id: str | None = None
+
     for idx, ev in enumerate(events):
         try:
-            prev_hash, event_type, payload, created_at, recorded_hash = _read_event_fields(ev)
+            prev_hash, event_type, payload, created_at, recorded_hash, job_id, is_persisted = _read_event_fields(ev)
         except (KeyError, AttributeError) as exc:
             return ChainVerification(
                 valid=False,
@@ -306,25 +328,71 @@ def verify_chain(events: Sequence[Mapping[str, Any] | Any]) -> ChainVerification
                 reason=f"Malformed event at index {idx}: {exc}",
             )
 
-        actual_prev = prev_hash if prev_hash else GENESIS_HASH
-        if actual_prev != expected_prev:
+        if idx == 0:
+            expected_job_id = job_id
+            if not isinstance(prev_hash, str) or prev_hash != GENESIS_HASH:
+                return ChainVerification(
+                    valid=False,
+                    length=length,
+                    first_broken_index=idx,
+                    reason=(
+                        f"Genesis link broken at index {idx} ({event_type}): "
+                        f"expected {_short_preview(GENESIS_HASH)}, got {_short_preview(prev_hash)}"
+                    ),
+                )
+        else:
+            if job_id != expected_job_id:
+                return ChainVerification(
+                    valid=False,
+                    length=length,
+                    first_broken_index=idx,
+                    reason=(
+                        f"Job association mismatch at index {idx} ({event_type}): "
+                        f"expected job_id {expected_job_id!r}, got {job_id!r}"
+                    ),
+                )
+            if not isinstance(prev_hash, str) or prev_hash != expected_prev:
+                return ChainVerification(
+                    valid=False,
+                    length=length,
+                    first_broken_index=idx,
+                    reason=(
+                        f"Chain link broken at index {idx} ({event_type}): "
+                        f"expected prev_hash {_short_preview(expected_prev)}, got {_short_preview(prev_hash)}"
+                    ),
+                )
+
+        if not isinstance(recorded_hash, str):
             return ChainVerification(
                 valid=False,
                 length=length,
                 first_broken_index=idx,
-                reason=(
-                    f"Chain link broken at index {idx} ({event_type}): "
-                    f"expected prev_hash {expected_prev[:12]}..., got {actual_prev[:12]}..."
-                ),
+                reason=f"Malformed event_hash at index {idx} ({event_type}): got {recorded_hash!r}",
             )
 
         try:
-            recomputed_hash = compute_event_hash(
-                prev_hash=actual_prev,
-                event_type=event_type,
-                payload=payload,
-                created_at=created_at,
-            )
+            if is_persisted:
+                if not job_id:
+                    return ChainVerification(
+                        valid=False,
+                        length=length,
+                        first_broken_index=idx,
+                        reason=f"Missing job_id for persisted event at index {idx} ({event_type}).",
+                    )
+                recomputed_hash = compute_ledger_event_hash(
+                    job_id=job_id,
+                    event_type=event_type,
+                    payload=payload,
+                    prev_hash=prev_hash,
+                )
+            else:
+                recomputed_hash = compute_event_hash(
+                    prev_hash=prev_hash,
+                    event_type=event_type,
+                    payload=payload,
+                    created_at=created_at,
+                    job_id=job_id,
+                )
         except (TypeError, ValueError, json.JSONDecodeError) as exc:
             return ChainVerification(
                 valid=False,
@@ -340,7 +408,7 @@ def verify_chain(events: Sequence[Mapping[str, Any] | Any]) -> ChainVerification
                 first_broken_index=idx,
                 reason=(
                     f"Hash mismatch at index {idx} ({event_type}): "
-                    f"recorded {recorded_hash[:12]}... != recomputed {recomputed_hash[:12]}..."
+                    f"recorded {_short_preview(recorded_hash)} != recomputed {_short_preview(recomputed_hash)}"
                 ),
             )
 
