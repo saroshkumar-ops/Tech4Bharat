@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import random
+import time
 import uuid
 from collections.abc import Generator, Mapping
 from datetime import datetime, timezone
@@ -18,12 +20,14 @@ from sqlalchemy import (
     String,
     Text,
     TypeDecorator,
+    UniqueConstraint,
     create_engine,
     event,
     select,
     text,
 )
 from sqlalchemy.engine import Dialect, Engine
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
 from app.core.config import settings
@@ -205,6 +209,7 @@ class LedgerEvent(Base):
     __tablename__ = "ledger_events"
     __table_args__ = (
         Index("ix_ledger_events_job_id", "job_id"),
+        UniqueConstraint("job_id", "prev_hash", name="uq_ledger_events_job_prev_hash"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -289,7 +294,7 @@ def build_engine(database_url: str | None = None) -> Engine:
     if url.startswith("sqlite"):
         eng = create_engine(
             url,
-            connect_args={"check_same_thread": False},
+            connect_args={"check_same_thread": False, "timeout": 15},
             future=True,
         )
 
@@ -297,6 +302,7 @@ def build_engine(database_url: str | None = None) -> Engine:
         def _set_sqlite_pragma(dbapi_connection: Any, connection_record: Any) -> None:
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.execute("PRAGMA busy_timeout=5000")
             cursor.close()
 
         return eng
@@ -339,30 +345,68 @@ def append_ledger_event(
     event_type: LedgerEventType,
     payload: Mapping[str, Any],
     created_at: datetime | None = None,
+    max_retries: int = 8,
 ) -> LedgerEvent:
-    """Append a hash-chained event to `ledger_events` for the specified job."""
-    latest_hash = db.scalar(
-        select(LedgerEvent.event_hash)
-        .where(LedgerEvent.job_id == job_id)
-        .order_by(LedgerEvent.id.desc())
-        .limit(1)
-    )
-    prev_hash = latest_hash if latest_hash is not None else GENESIS_HASH
+    """Append a hash-chained event to `ledger_events` for the specified job.
+
+    Serializes concurrent appends per job using row-level locking on PostgreSQL
+    (`SELECT ... FOR UPDATE`), `UNIQUE(job_id, prev_hash)` enforcement, and bounded
+    optimistic retries on `IntegrityError` or SQLite lock contention.
+    """
     payload_str = canonical_json(payload)
-    event_hash = compute_ledger_event_hash(
-        job_id=job_id,
-        event_type=event_type,
-        payload=payload_str,
-        prev_hash=prev_hash,
-    )
-    record = LedgerEvent(
-        job_id=job_id,
-        event_type=event_type,
-        payload_json=payload_str,
-        prev_hash=prev_hash,
-        event_hash=event_hash,
-        created_at=created_at or utc_now(),
-    )
-    db.add(record)
-    db.flush()
-    return record
+    event_ts = created_at or utc_now()
+    dialect_name = db.bind.dialect.name if db.bind is not None else ""
+    has_caller_pending = bool(db.new or db.dirty or db.deleted)
+
+    for attempt in range(max_retries):
+        try:
+            if dialect_name == "postgresql":
+                db.execute(
+                    select(JobOrder.id).where(JobOrder.id == job_id).with_for_update()
+                ).one_or_none()
+
+            latest_hash = db.scalar(
+                select(LedgerEvent.event_hash)
+                .where(LedgerEvent.job_id == job_id)
+                .order_by(LedgerEvent.id.desc())
+                .limit(1)
+            )
+            prev_hash = latest_hash if latest_hash is not None else GENESIS_HASH
+            event_hash = compute_ledger_event_hash(
+                job_id=job_id,
+                event_type=event_type,
+                payload=payload_str,
+                prev_hash=prev_hash,
+            )
+            record = LedgerEvent(
+                job_id=job_id,
+                event_type=event_type,
+                payload_json=payload_str,
+                prev_hash=prev_hash,
+                event_hash=event_hash,
+                created_at=event_ts,
+            )
+            with db.begin_nested():
+                db.add(record)
+                db.flush()
+            return record
+        except OperationalError as exc:
+            if "locked" not in str(exc).lower() and "busy" not in str(exc).lower():
+                raise
+            if not has_caller_pending:
+                db.rollback()
+            if attempt == max_retries - 1:
+                raise RuntimeError(
+                    f"Failed to append ledger event for job {job_id!r} after {max_retries} attempts due to lock contention."
+                ) from exc
+            time.sleep(0.01 * (attempt + 1) + random.uniform(0.002, 0.01))
+        except IntegrityError as exc:
+            if not has_caller_pending:
+                db.rollback()
+            if attempt == max_retries - 1:
+                raise RuntimeError(
+                    f"Failed to append ledger event for job {job_id!r} after {max_retries} attempts due to concurrent chain update."
+                ) from exc
+            time.sleep(0.005 * (attempt + 1) + random.uniform(0.001, 0.008))
+
+    raise RuntimeError(f"Exhausted retries appending ledger event for job {job_id!r}.")

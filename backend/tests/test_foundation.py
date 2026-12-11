@@ -563,3 +563,61 @@ def test_sqlite_triggers_installed_for_preexisting_table(tmp_path: Path) -> None
 
     test_engine.dispose()
 
+
+def test_concurrent_ledger_appends_prevent_chain_forks(tmp_path: Path) -> None:
+    """Concurrent threads appending to the same job produce a strictly linear, fork-free chain."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    db_file = tmp_path / "concurrent_ledger.db"
+    test_engine = build_engine(f"sqlite:///{db_file.as_posix()}")
+    init_db(test_engine)
+    TestingSession = sessionmaker(bind=test_engine, autoflush=False, autocommit=False, expire_on_commit=False)
+
+    with TestingSession() as setup_db:
+        seed_database(setup_db)
+
+    demo_job_id = "11111111-1111-4111-8111-111111111101"
+
+    def _worker(idx: int) -> str:
+        with TestingSession() as worker_db:
+            ev = append_ledger_event(
+                worker_db,
+                job_id=demo_job_id,
+                event_type=LedgerEventType.MILESTONE_UPDATED,
+                payload={"worker": idx, "milestone": "CASTING"},
+                max_retries=12,
+            )
+            worker_db.commit()
+            return ev.event_hash
+
+    worker_count = 6
+    with ThreadPoolExecutor(max_workers=worker_count) as pool:
+        hashes = list(pool.map(_worker, range(worker_count)))
+
+    assert len(hashes) == worker_count
+    assert len(set(hashes)) == worker_count
+
+    with TestingSession() as check_db:
+        events = check_db.scalars(
+            select(LedgerEvent).where(LedgerEvent.job_id == demo_job_id).order_by(LedgerEvent.id)
+        ).all()
+
+    # 1 seeded JOB_ISSUED + 6 concurrent MILESTONE_UPDATED events
+    assert len(events) == 1 + worker_count
+    prev_hashes = [ev.prev_hash for ev in events]
+    assert len(set(prev_hashes)) == len(events)
+
+    expected_prev = GENESIS_HASH
+    for ev in events:
+        assert ev.prev_hash == expected_prev
+        recomputed = compute_ledger_event_hash(
+            job_id=ev.job_id,
+            event_type=ev.event_type,
+            payload=ev.payload_json,
+            prev_hash=ev.prev_hash,
+        )
+        assert ev.event_hash == recomputed
+        expected_prev = ev.event_hash
+
+    test_engine.dispose()
+
