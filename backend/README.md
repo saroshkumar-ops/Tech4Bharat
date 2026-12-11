@@ -41,6 +41,7 @@ DATABASE_URL=postgresql+psycopg2://user:password@localhost:5432/swarnasetu
 
 - When `AUTO_SEED` is omitted, it defaults to `True` for `ENV != "production"` and `False` when `ENV=production` so demo data never contaminates a production database.
 - Set `AUTO_SEED=true` or `AUTO_SEED=false` explicitly to override this default.
+- On SQLite startup, `init_db()` automatically adds `return_revision` to pre-existing `job_orders` tables if missing (or you can delete and recreate local `swarnasetu.db`).
 
 ---
 
@@ -76,6 +77,17 @@ DATABASE_URL=postgresql+psycopg2://user:password@localhost:5432/swarnasetu
 - **KariKosh Trust Score:**
   - `compute_kari_kosh_score()` scores `0–100` across clean settlements (`50`), on-time delivery (`25`), and gold volume/consistency (`25`), mapping to `BUILDING` (`<50`), `GOOD` (`50–79`), and `EXCELLENT` (`>=80`).
   - Flagged disputes alone do **not** penalize the karigar; only `disputes_resolved_against_karigar` reduces the score (`-12` pts each).
+
+---
+
+## Agent-Readiness Notes
+
+- **Intended Read-Only / Advisory Agent Tools:**
+  - `reconcile()` (`app/agents/settlement_agent.py`) — pure `Decimal` reconciliation usable for both authoritative return checks and non-mutating what-if simulations; resolves `SETTLEMENT_TOLERANCE_G` at call time when `tolerance_g=None`.
+  - `check_wastage()` (`app/agents/wastage_agent.py`) — advisory-only wastage check returning structured `WastageCheck` with `policy_version`.
+- **Domain Mutations (NOT Agent Tools):**
+  - `transition()`, `register_return()`, and `apply_approval()` (`app/agents/settlement_agent.py`) mutate custody/settlement lifecycle state and are **never** exposed to an LLM/agent.
+- **Hard Guardrail:** Any future agentic orchestrator is strictly advisory and **never** receives `approve`, `settle`, wage-update, ghat-change, or trust-score mutation capability. Binding approvals require both authenticated human parties on the current `return_revision`.
 
 ---
 
