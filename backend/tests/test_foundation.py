@@ -690,3 +690,26 @@ def test_utc_datetime_preserves_timezone_on_sqlite_and_job_out(db_session) -> No
         session.commit()
     session.rollback()
 
+
+def test_validation_error_with_value_error_ctx_returns_422() -> None:
+    """RequestValidationError containing raw ValueError in ctx serializes to 422 {error, detail}."""
+    route_path = "/api/_test_validation_probe"
+
+    @app.post(route_path)
+    def _probe_endpoint(body: ReturnRequest) -> dict[str, str]:
+        return {"ok": str(body.returned_ornament_g)}
+
+    try:
+        with TestClient(app) as client:
+            res = client.post(
+                route_path,
+                json={"returned_ornament_g": 50.15, "returned_scrap_g": "2.200"},
+            )
+        assert res.status_code == 422
+        data = res.json()
+        assert data["error"] == "validation_error"
+        assert isinstance(data["detail"], list)
+        assert "Float values are not allowed" in str(data["detail"])
+    finally:
+        app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", None) != route_path]
+
