@@ -312,7 +312,11 @@ def init_db(target_engine: Engine | None = None) -> None:
     """Create all database tables and append-only triggers if they do not exist."""
     eng = target_engine or engine
     Base.metadata.create_all(bind=eng)
-    if eng.dialect.name == "postgresql":
+    if eng.dialect.name == "sqlite":
+        with eng.begin() as conn:
+            conn.execute(text(_SQLITE_IMMUTABLE_UPDATE_TRIGGER.statement))
+            conn.execute(text(_SQLITE_IMMUTABLE_DELETE_TRIGGER.statement))
+    elif eng.dialect.name == "postgresql":
         with eng.begin() as conn:
             conn.execute(text(_PG_IMMUTABLE_FUNCTION_SQL))
             conn.execute(text(_PG_DROP_IMMUTABLE_TRIGGER_SQL))

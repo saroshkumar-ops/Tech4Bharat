@@ -424,3 +424,142 @@ def test_postgres_immutability_triggers_emitted_in_init_db(monkeypatch: pytest.M
     assert "CREATE TRIGGER trg_ledger_events_no_update_delete" in executed_sql[2]
     assert "BEFORE UPDATE OR DELETE ON ledger_events" in executed_sql[2]
 
+
+def test_sqlite_triggers_installed_for_preexisting_table(tmp_path: Path) -> None:
+    """init_db installs SQLite immutability triggers even when ledger_events already exists."""
+    db_file = tmp_path / "preexisting.db"
+    test_engine = build_engine(f"sqlite:///{db_file.as_posix()}")
+
+    # Create tables manually without triggers, simulating an older/pre-existing DB file
+    with test_engine.begin() as conn:
+        conn.execute(
+            text(
+                """
+                CREATE TABLE jewellers (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name VARCHAR(120) NOT NULL,
+                    phone VARCHAR(20) NOT NULL UNIQUE,
+                    created_at DATETIME NOT NULL
+                )
+                """
+            )
+        )
+        conn.execute(
+            text(
+                """
+                CREATE TABLE karigars (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name VARCHAR(120) NOT NULL,
+                    phone VARCHAR(20) NOT NULL UNIQUE,
+                    preferred_language VARCHAR(8) NOT NULL,
+                    kari_kosh_score INTEGER NOT NULL,
+                    jobs_completed INTEGER NOT NULL,
+                    jobs_disputed INTEGER NOT NULL,
+                    total_gold_handled_g VARCHAR(32) NOT NULL,
+                    on_time_deliveries INTEGER NOT NULL,
+                    created_at DATETIME NOT NULL
+                )
+                """
+            )
+        )
+        conn.execute(
+            text(
+                """
+                CREATE TABLE job_orders (
+                    id VARCHAR(36) PRIMARY KEY,
+                    jeweller_id INTEGER NOT NULL REFERENCES jewellers(id),
+                    karigar_id INTEGER NOT NULL REFERENCES karigars(id),
+                    ornament_type VARCHAR(120) NOT NULL,
+                    craft_type VARCHAR(32) NOT NULL,
+                    purity_karat VARCHAR(16) NOT NULL,
+                    issued_weight_g VARCHAR(32) NOT NULL,
+                    agreed_ghat_pct VARCHAR(32) NOT NULL,
+                    agreed_ghat_g VARCHAR(32) NOT NULL,
+                    wastage_status VARCHAR(16) NOT NULL,
+                    wastage_note TEXT,
+                    piece_rate_wage VARCHAR(32) NOT NULL,
+                    due_date DATETIME NOT NULL,
+                    status VARCHAR(40) NOT NULL,
+                    milestone VARCHAR(24) NOT NULL,
+                    issue_hash VARCHAR(64) NOT NULL,
+                    scale_photo_path VARCHAR(255),
+                    voice_audio_path VARCHAR(255),
+                    voice_script TEXT,
+                    returned_ornament_g VARCHAR(32),
+                    returned_scrap_g VARCHAR(32),
+                    variance_g VARCHAR(32),
+                    jeweller_approved_at DATETIME,
+                    karigar_approved_at DATETIME,
+                    settlement_hash VARCHAR(64),
+                    created_at DATETIME NOT NULL,
+                    updated_at DATETIME NOT NULL
+                )
+                """
+            )
+        )
+        conn.execute(
+            text(
+                """
+                CREATE TABLE ledger_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    job_id VARCHAR(36) NOT NULL REFERENCES job_orders(id),
+                    event_type VARCHAR(40) NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    prev_hash VARCHAR(64),
+                    event_hash VARCHAR(64) NOT NULL,
+                    created_at DATETIME NOT NULL
+                )
+                """
+            )
+        )
+        conn.execute(
+            text("INSERT INTO jewellers (id, name, phone, created_at) VALUES (1, 'Lakshmi', '999', '2026-12-11T00:00:00Z')")
+        )
+        conn.execute(
+            text(
+                "INSERT INTO karigars (id, name, phone, preferred_language, kari_kosh_score, jobs_completed, jobs_disputed, total_gold_handled_g, on_time_deliveries, created_at) "
+                "VALUES (1, 'Ramesh', '888', 'KN', 80, 1, 0, '54.250', 1, '2026-12-11T00:00:00Z')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO job_orders (id, jeweller_id, karigar_id, ornament_type, craft_type, purity_karat, issued_weight_g, agreed_ghat_pct, agreed_ghat_g, wastage_status, piece_rate_wage, due_date, status, milestone, issue_hash, created_at, updated_at) "
+                "VALUES ('job-1', 1, 1, 'Ring', 'CASTING', '22K', '10.000', '2.00', '0.200', 'GREEN', '100.00', '2026-12-15T00:00:00Z', 'IN_PROGRESS', 'ISSUED', 'abc', '2026-12-11T00:00:00Z', '2026-12-11T00:00:00Z')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO ledger_events (id, job_id, event_type, payload_json, prev_hash, event_hash, created_at) "
+                "VALUES (1, 'job-1', 'JOB_ISSUED', '{}', '0', 'h1', '2026-12-11T00:00:00Z')"
+            )
+        )
+        triggers_before = conn.execute(
+            text("SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='ledger_events'")
+        ).fetchall()
+        assert triggers_before == []
+
+    # Calling init_db on pre-existing table must install both SQLite triggers
+    init_db(test_engine)
+
+    with test_engine.connect() as conn:
+        triggers_after = {
+            row[0]
+            for row in conn.execute(
+                text("SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='ledger_events'")
+            ).fetchall()
+        }
+    assert {"trg_ledger_events_no_update", "trg_ledger_events_no_delete"}.issubset(triggers_after)
+
+    with pytest.raises(IntegrityError):
+        with test_engine.begin() as conn:
+            conn.execute(
+                text("UPDATE ledger_events SET payload_json = :p WHERE id = 1"),
+                {"p": '{"tampered":true}'},
+            )
+
+    with pytest.raises(IntegrityError):
+        with test_engine.begin() as conn:
+            conn.execute(text("DELETE FROM ledger_events WHERE id = 1"))
+
+    test_engine.dispose()
+
