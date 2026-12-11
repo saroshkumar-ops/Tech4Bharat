@@ -1,0 +1,90 @@
+# SwarnaSetu Backend — Task A Foundation
+
+FastAPI + Pydantic v2 + SQLAlchemy 2.0 foundation for **SwarnaSetu**, a voice-first gold custody and job-work trust ledger with zero-drift `Decimal` accounting and SHA-256 hash-chained audit events.
+
+## Quick Start (Windows / macOS / Linux)
+
+```bash
+cd backend
+python -m pip install -r requirements.txt
+copy .env.example .env   # On Linux/macOS: cp .env.example .env
+uvicorn app.main:app --reload
+```
+
+Verify healthcheck:
+
+```bash
+curl http://127.0.0.1:8000/api/health
+```
+
+Run seed script manually (idempotent):
+
+```bash
+python -m app.db.seed
+```
+
+Run tests:
+
+```bash
+pytest -v
+```
+
+### Swapping to PostgreSQL
+
+Set `DATABASE_URL` in `.env` (or environment):
+
+```env
+DATABASE_URL=postgresql+psycopg2://user:password@localhost:5432/swarnasetu
+```
+
+---
+
+## Precision & Rounding Rule (Zero-Drift Accounting)
+
+- **No `float` anywhere:** Weights, percentages, and money use Python `Decimal` exclusively.
+- **Database storage (`DecimalStr`):** SQLite `Numeric` silently coerces values through `float`, so all weight (`3 dp`), percentage (`2 dp`), and monetary (`2 dp`) columns use a custom `DecimalStr` SQLAlchemy `TypeDecorator` that stores canonical fixed-scale strings and restores exact `Decimal` objects on read.
+- **API JSON serialization:** All `Decimal` fields serialize as JSON **strings** (e.g. `"54.250"`, `"1.899"`, `"4500.00"`), and Pydantic validators reject Python `float` inputs and negative weights.
+- **Consistent Ghat Rounding (`ROUND_HALF_EVEN`):**
+  `agreed_ghat_g = ((issued_weight_g * agreed_ghat_pct) / Decimal("100")).quantize(Decimal("0.001"), rounding=ROUND_HALF_EVEN)`
+  - For the primary demo order (`54.250g` at `3.50%`), exact product is `1.89875g`, which rounds consistently to **`1.899g`** (rather than the narrative approximation `1.900g` in the high-level plan).
+- **Settlement tolerance:** `SETTLEMENT_TOLERANCE_G = Decimal("0.005")` (±5 mg).
+
+---
+
+## Supported Job Statuses & Milestones
+
+| Enum | Values |
+|---|---|
+| `JobStatus` | `PENDING_KARIGAR_SIGN`, `IN_PROGRESS`, `RETURN_SUBMITTED`, `PENDING_SETTLEMENT_APPROVAL`, `SETTLED`, `DISPUTE_FLAGGED` |
+| `Milestone` | `ISSUED`, `CASTING`, `SETTING`, `POLISHING`, `READY` |
+| `CraftType` | `CASTING`, `PLAIN_HANDCRAFTED`, `FILIGREE`, `STONE_SETTING` |
+| `Language` | `KN`, `HI`, `TE` |
+| `WastageStatus` | `GREEN`, `AMBER`, `RED` |
+| `LedgerEventType` | `JOB_ISSUED`, `KARIGAR_CONFIRMED`, `MILESTONE_UPDATED`, `RETURN_SUBMITTED`, `JEWELLER_APPROVED`, `KARIGAR_APPROVED`, `SETTLED`, `DISPUTE_FLAGGED` |
+
+---
+
+## Endpoints Status
+
+### Implemented in Task A (Foundation)
+
+| Method | Path | Description | Status |
+|---|---|---|---|
+| `GET` | `/api/health` | Service health & live DB connectivity probe | **Implemented** |
+
+### Planned Contract Endpoints (Implemented in Tasks C & F)
+
+See [docs/API_CONTRACT.md](../docs/API_CONTRACT.md) for full request/response schemas and demo JSON payloads:
+
+| Method | Path | Implementing Task | Description |
+|---|---|---|---|
+| `POST` | `/api/jobs/ocr` | Task C | Extract scale weight, purity, ornament type via Gemini Vision |
+| `POST` | `/api/jobs/issue` | Task F | Policy check + voice contract + create `PENDING_KARIGAR_SIGN` job |
+| `POST` | `/api/jobs/{id}/confirm` | Task F | Karigar tap/voice co-sign -> `IN_PROGRESS` |
+| `POST` | `/api/jobs/{id}/milestone` | Task F | Update fabrication milestone (`CASTING` -> `READY`) |
+| `POST` | `/api/jobs/{id}/return` | Task F | Submit returned ornament + scrap and compute `Decimal` variance |
+| `POST` | `/api/jobs/{id}/approve` | Task F | Dual-party settlement approval (`jeweller` and `karigar`) |
+| `GET` | `/api/jobs` | Task F | List orders (filterable by `karigar_id`, `status`) |
+| `GET` | `/api/jobs/{id}` | Task F | Retrieve single order details |
+| `GET` | `/api/karigars/{id}` | Task F | Karigar profile & KariKosh trust passport |
+| `GET` | `/api/karigars/{id}/ledger` | Task F | Tamper-evident hash-chained ledger events for karigar |
