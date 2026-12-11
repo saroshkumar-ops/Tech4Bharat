@@ -87,7 +87,7 @@ def reconcile(
     ornament_g: Decimal,
     scrap_g: Decimal,
     agreed_ghat_g: Decimal,
-    tolerance_g: Decimal = settings.SETTLEMENT_TOLERANCE_G,
+    tolerance_g: Decimal | None = None,
     gold_rate_per_g: Decimal | None = None,
 ) -> SettlementResult:
     """Reconcile issued gold against ornament, scrap/hawa, and agreed ghat.
@@ -102,7 +102,8 @@ def reconcile(
     ornament = _require_decimal(ornament_g, "ornament_g")
     scrap = _require_decimal(scrap_g, "scrap_g")
     agreed_ghat = _require_decimal(agreed_ghat_g, "agreed_ghat_g")
-    tolerance = _require_decimal(tolerance_g, "tolerance_g")
+    effective_tolerance = settings.SETTLEMENT_TOLERANCE_G if tolerance_g is None else tolerance_g
+    tolerance = _require_decimal(effective_tolerance, "tolerance_g")
 
     rate: Decimal | None = None
     if gold_rate_per_g is not None:

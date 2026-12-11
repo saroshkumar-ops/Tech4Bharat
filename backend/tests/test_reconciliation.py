@@ -518,3 +518,37 @@ def test_return_revision_and_approval_invalidation() -> None:
         register_return({"status": JobStatus.PENDING_KARIGAR_SIGN, "return_revision": 0}, Decimal("1.000"), Decimal("0.000"), t0)
     with pytest.raises(InvalidTransition):
         register_return({"status": JobStatus.SETTLED, "return_revision": 2}, Decimal("50.150"), Decimal("2.201"), t0)
+
+
+def test_reconcile_tolerance_resolved_at_call_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    """reconcile() resolves default tolerance from settings at call time and honors explicit overrides."""
+    from app.core.config import settings
+
+    # 0.008g deficit: flagged under default 0.005g
+    flagged = reconcile(
+        issued_g=Decimal("54.250"),
+        ornament_g=Decimal("50.142"),
+        scrap_g=Decimal("2.200"),
+        agreed_ghat_g=Decimal("1.900"),
+    )
+    assert flagged.status == "DISPUTE_FLAGGED"
+
+    # Explicit override wins over settings
+    overridden = reconcile(
+        issued_g=Decimal("54.250"),
+        ornament_g=Decimal("50.142"),
+        scrap_g=Decimal("2.200"),
+        agreed_ghat_g=Decimal("1.900"),
+        tolerance_g=Decimal("0.010"),
+    )
+    assert overridden.status == "BALANCED"
+
+    # Patching settings at runtime changes default reconcile() behavior
+    monkeypatch.setattr(settings, "SETTLEMENT_TOLERANCE_G", Decimal("0.010"))
+    patched_default = reconcile(
+        issued_g=Decimal("54.250"),
+        ornament_g=Decimal("50.142"),
+        scrap_g=Decimal("2.200"),
+        agreed_ghat_g=Decimal("1.900"),
+    )
+    assert patched_default.status == "BALANCED"
