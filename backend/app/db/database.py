@@ -1,0 +1,338 @@
+"""SQLAlchemy 2.0 database engine, DecimalStr TypeDecorator, ORM models, and append-only ledger helper."""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Generator, Mapping
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN
+from typing import Any
+
+from sqlalchemy import (
+    DDL,
+    DateTime,
+    Enum as SAEnum,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    TypeDecorator,
+    create_engine,
+    event,
+    select,
+)
+from sqlalchemy.engine import Dialect, Engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
+
+from app.core.config import settings
+from app.core.security import GENESIS_HASH, canonical_json, compute_ledger_event_hash
+from app.models.schemas import (
+    CraftType,
+    JobStatus,
+    Language,
+    LedgerEventType,
+    Milestone,
+    WastageStatus,
+)
+
+
+def utc_now() -> datetime:
+    """Return a timezone-aware UTC timestamp."""
+    return datetime.now(timezone.utc)
+
+
+class DecimalStr(TypeDecorator[Decimal]):
+    """Store Decimal values as canonical fixed-scale strings to prevent SQLite float drift."""
+
+    impl = String(32)
+    cache_ok = True
+
+    def __init__(self, places: int = 3) -> None:
+        super().__init__()
+        self.places = places
+        self._quantum = Decimal(10) ** -places
+
+    def process_bind_param(self, value: Any, dialect: Dialect) -> str | None:
+        """Convert Decimal (or int/str) to a canonical fixed-decimal string before DB write."""
+        if value is None:
+            return None
+        if isinstance(value, bool):
+            raise TypeError("Boolean cannot be stored in DecimalStr.")
+        if isinstance(value, float):
+            raise TypeError("float is forbidden in DecimalStr; use Decimal or str.")
+        if isinstance(value, Decimal):
+            dec = value
+        elif isinstance(value, (int, str)):
+            try:
+                dec = Decimal(str(value).strip())
+            except InvalidOperation as exc:
+                raise ValueError(f"Invalid Decimal value for DecimalStr: {value!r}") from exc
+        else:
+            raise TypeError(f"Unsupported type for DecimalStr: {type(value).__name__}")
+
+        if not dec.is_finite():
+            raise ValueError("Non-finite Decimal cannot be stored in DecimalStr.")
+
+        quantized = dec.quantize(self._quantum, rounding=ROUND_HALF_EVEN)
+        return format(quantized, "f")
+
+    def process_result_value(self, value: Any, dialect: Dialect) -> Decimal | None:
+        """Restore exact Decimal from stored canonical string on DB read."""
+        if value is None:
+            return None
+        if isinstance(value, Decimal):
+            return value
+        return Decimal(str(value))
+
+
+class Base(DeclarativeBase):
+    """Declarative base for all SwarnaSetu ORM models."""
+
+
+class Jeweller(Base):
+    """Jeweller (gold issuer) master table."""
+
+    __tablename__ = "jewellers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    phone: Mapped[str] = mapped_column(String(20), nullable=False, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+    jobs: Mapped[list[JobOrder]] = relationship(back_populates="jeweller")
+
+
+class Karigar(Base):
+    """Artisan goldsmith (karigar) account and KariKosh trust metrics."""
+
+    __tablename__ = "karigars"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    phone: Mapped[str] = mapped_column(String(20), nullable=False, unique=True)
+    preferred_language: Mapped[Language] = mapped_column(
+        SAEnum(Language, native_enum=False, length=8),
+        nullable=False,
+        default=Language.KN,
+    )
+    kari_kosh_score: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    jobs_completed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    jobs_disputed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_gold_handled_g: Mapped[Decimal] = mapped_column(
+        DecimalStr(places=3),
+        nullable=False,
+        default=Decimal("0.000"),
+    )
+    on_time_deliveries: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+    jobs: Mapped[list[JobOrder]] = relationship(back_populates="karigar")
+
+
+class JobOrder(Base):
+    """Gold job-work custody order linking a jeweller and karigar."""
+
+    __tablename__ = "job_orders"
+    __table_args__ = (
+        Index("ix_job_orders_karigar_status", "karigar_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    jeweller_id: Mapped[int] = mapped_column(ForeignKey("jewellers.id"), nullable=False)
+    karigar_id: Mapped[int] = mapped_column(ForeignKey("karigars.id"), nullable=False)
+    ornament_type: Mapped[str] = mapped_column(String(120), nullable=False)
+    craft_type: Mapped[CraftType] = mapped_column(
+        SAEnum(CraftType, native_enum=False, length=32),
+        nullable=False,
+    )
+    purity_karat: Mapped[str] = mapped_column(String(16), nullable=False)
+    issued_weight_g: Mapped[Decimal] = mapped_column(DecimalStr(places=3), nullable=False)
+    agreed_ghat_pct: Mapped[Decimal] = mapped_column(DecimalStr(places=2), nullable=False)
+    agreed_ghat_g: Mapped[Decimal] = mapped_column(DecimalStr(places=3), nullable=False)
+    wastage_status: Mapped[WastageStatus] = mapped_column(
+        SAEnum(WastageStatus, native_enum=False, length=16),
+        nullable=False,
+        default=WastageStatus.GREEN,
+    )
+    wastage_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    piece_rate_wage: Mapped[Decimal] = mapped_column(
+        DecimalStr(places=2),
+        nullable=False,
+        default=Decimal("0.00"),
+    )
+    due_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    status: Mapped[JobStatus] = mapped_column(
+        SAEnum(JobStatus, native_enum=False, length=40),
+        nullable=False,
+        default=JobStatus.PENDING_KARIGAR_SIGN,
+    )
+    milestone: Mapped[Milestone] = mapped_column(
+        SAEnum(Milestone, native_enum=False, length=24),
+        nullable=False,
+        default=Milestone.ISSUED,
+    )
+    issue_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    scale_photo_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    voice_audio_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    voice_script: Mapped[str | None] = mapped_column(Text, nullable=True)
+    returned_ornament_g: Mapped[Decimal | None] = mapped_column(DecimalStr(places=3), nullable=True)
+    returned_scrap_g: Mapped[Decimal | None] = mapped_column(DecimalStr(places=3), nullable=True)
+    variance_g: Mapped[Decimal | None] = mapped_column(DecimalStr(places=3), nullable=True)
+    jeweller_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    karigar_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    settlement_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        onupdate=utc_now,
+    )
+
+    jeweller: Mapped[Jeweller] = relationship(back_populates="jobs")
+    karigar: Mapped[Karigar] = relationship(back_populates="jobs")
+    ledger_events: Mapped[list[LedgerEvent]] = relationship(
+        back_populates="job",
+        order_by="LedgerEvent.id",
+    )
+
+
+class LedgerEvent(Base):
+    """Append-only, SHA-256 hash-chained audit trail per job order."""
+
+    __tablename__ = "ledger_events"
+    __table_args__ = (
+        Index("ix_ledger_events_job_id", "job_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("job_orders.id"), nullable=False)
+    event_type: Mapped[LedgerEventType] = mapped_column(
+        SAEnum(LedgerEventType, native_enum=False, length=40),
+        nullable=False,
+    )
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    prev_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    event_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+    job: Mapped[JobOrder] = relationship(back_populates="ledger_events")
+
+
+@event.listens_for(LedgerEvent, "before_update", propagate=True)
+def _prevent_ledger_update(mapper: Any, connection: Any, target: LedgerEvent) -> None:
+    """Block ORM-level updates on append-only ledger events."""
+    raise ValueError("LedgerEvent is append-only and cannot be updated.")
+
+
+@event.listens_for(LedgerEvent, "before_delete", propagate=True)
+def _prevent_ledger_delete(mapper: Any, connection: Any, target: LedgerEvent) -> None:
+    """Block ORM-level deletes on append-only ledger events."""
+    raise ValueError("LedgerEvent is append-only and cannot be deleted.")
+
+
+_SQLITE_IMMUTABLE_UPDATE_TRIGGER = DDL(
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_ledger_events_no_update
+    BEFORE UPDATE ON ledger_events
+    BEGIN
+        SELECT RAISE(ABORT, 'ledger_events is append-only and cannot be updated');
+    END;
+    """
+)
+_SQLITE_IMMUTABLE_DELETE_TRIGGER = DDL(
+    """
+    CREATE TRIGGER IF NOT EXISTS trg_ledger_events_no_delete
+    BEFORE DELETE ON ledger_events
+    BEGIN
+        SELECT RAISE(ABORT, 'ledger_events is append-only and cannot be deleted');
+    END;
+    """
+)
+
+event.listen(
+    LedgerEvent.__table__,
+    "after_create",
+    _SQLITE_IMMUTABLE_UPDATE_TRIGGER.execute_if(dialect="sqlite"),
+)
+event.listen(
+    LedgerEvent.__table__,
+    "after_create",
+    _SQLITE_IMMUTABLE_DELETE_TRIGGER.execute_if(dialect="sqlite"),
+)
+
+
+def build_engine(database_url: str | None = None) -> Engine:
+    """Create a SQLAlchemy engine configured for SQLite or Postgres."""
+    url = database_url or settings.DATABASE_URL
+    if url.startswith("sqlite"):
+        eng = create_engine(
+            url,
+            connect_args={"check_same_thread": False},
+            future=True,
+        )
+
+        @event.listens_for(eng, "connect")
+        def _set_sqlite_pragma(dbapi_connection: Any, connection_record: Any) -> None:
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+
+        return eng
+
+    return create_engine(url, pool_pre_ping=True, future=True)
+
+
+engine = build_engine()
+SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+
+
+def init_db(target_engine: Engine | None = None) -> None:
+    """Create all database tables and append-only triggers if they do not exist."""
+    Base.metadata.create_all(bind=target_engine or engine)
+
+
+def get_db() -> Generator[Session, None, None]:
+    """FastAPI dependency yielding a scoped SQLAlchemy session."""
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def append_ledger_event(
+    db: Session,
+    *,
+    job_id: str,
+    event_type: LedgerEventType,
+    payload: Mapping[str, Any],
+    created_at: datetime | None = None,
+) -> LedgerEvent:
+    """Append a hash-chained event to `ledger_events` for the specified job."""
+    latest_hash = db.scalar(
+        select(LedgerEvent.event_hash)
+        .where(LedgerEvent.job_id == job_id)
+        .order_by(LedgerEvent.id.desc())
+        .limit(1)
+    )
+    prev_hash = latest_hash if latest_hash is not None else GENESIS_HASH
+    payload_str = canonical_json(payload)
+    event_hash = compute_ledger_event_hash(
+        job_id=job_id,
+        event_type=event_type,
+        payload=payload_str,
+        prev_hash=prev_hash,
+    )
+    record = LedgerEvent(
+        job_id=job_id,
+        event_type=event_type,
+        payload_json=payload_str,
+        prev_hash=prev_hash,
+        event_hash=event_hash,
+        created_at=created_at or utc_now(),
+    )
+    db.add(record)
+    db.flush()
+    return record

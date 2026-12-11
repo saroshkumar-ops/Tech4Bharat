@@ -1,0 +1,335 @@
+"""Pydantic v2 schemas and domain enums for SwarnaSetu.
+
+All weight, percentage, and monetary fields strictly use Python `Decimal`,
+reject Python `float` inputs, quantize deterministically via `ROUND_HALF_EVEN`,
+and serialize as strings in JSON outputs to prevent precision loss.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN
+from enum import Enum
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PlainSerializer
+
+
+class JobStatus(str, Enum):
+    """Lifecycle status of a gold job-work order."""
+
+    PENDING_KARIGAR_SIGN = "PENDING_KARIGAR_SIGN"
+    IN_PROGRESS = "IN_PROGRESS"
+    RETURN_SUBMITTED = "RETURN_SUBMITTED"
+    PENDING_SETTLEMENT_APPROVAL = "PENDING_SETTLEMENT_APPROVAL"
+    SETTLED = "SETTLED"
+    DISPUTE_FLAGGED = "DISPUTE_FLAGGED"
+
+
+class Milestone(str, Enum):
+    """Workshop fabrication stage for an active order."""
+
+    ISSUED = "ISSUED"
+    CASTING = "CASTING"
+    SETTING = "SETTING"
+    POLISHING = "POLISHING"
+    READY = "READY"
+
+
+class CraftType(str, Enum):
+    """Jewellery craft category used for fair wastage (ghat) benchmarking."""
+
+    CASTING = "CASTING"
+    PLAIN_HANDCRAFTED = "PLAIN_HANDCRAFTED"
+    FILIGREE = "FILIGREE"
+    STONE_SETTING = "STONE_SETTING"
+
+
+class Language(str, Enum):
+    """Supported vernacular languages for voice contracts."""
+
+    KN = "KN"
+    HI = "HI"
+    TE = "TE"
+
+
+class WastageStatus(str, Enum):
+    """Policy check status for agreed wastage (ghat) percentage."""
+
+    GREEN = "GREEN"
+    AMBER = "AMBER"
+    RED = "RED"
+
+
+class LedgerEventType(str, Enum):
+    """Append-only event types recorded in the SHA-256 hash-chained ledger."""
+
+    JOB_ISSUED = "JOB_ISSUED"
+    KARIGAR_CONFIRMED = "KARIGAR_CONFIRMED"
+    MILESTONE_UPDATED = "MILESTONE_UPDATED"
+    RETURN_SUBMITTED = "RETURN_SUBMITTED"
+    JEWELLER_APPROVED = "JEWELLER_APPROVED"
+    KARIGAR_APPROVED = "KARIGAR_APPROVED"
+    SETTLED = "SETTLED"
+    DISPUTE_FLAGGED = "DISPUTE_FLAGGED"
+
+
+def _parse_decimal(
+    value: Any,
+    *,
+    places: int,
+    allow_negative: bool = False,
+    strictly_positive: bool = False,
+    max_value: Decimal | None = None,
+) -> Decimal:
+    """Validate and quantize a Decimal input while rejecting floats and NaN/Inf."""
+    if isinstance(value, bool):
+        raise ValueError("Boolean is not a valid Decimal value.")
+    if isinstance(value, float):
+        raise ValueError("Float values are not allowed; provide a Decimal or string.")
+    if isinstance(value, Decimal):
+        dec = value
+    elif isinstance(value, (int, str)):
+        raw = value.strip() if isinstance(value, str) else value
+        if raw == "":
+            raise ValueError("Empty string is not a valid Decimal value.")
+        try:
+            dec = Decimal(raw)
+        except InvalidOperation as exc:
+            raise ValueError(f"Invalid Decimal value: {value!r}") from exc
+    else:
+        raise ValueError(f"Unsupported type for Decimal field: {type(value).__name__}")
+
+    if not dec.is_finite():
+        raise ValueError("Decimal value must be finite.")
+    if not allow_negative and dec < Decimal("0"):
+        raise ValueError("Value must be non-negative.")
+    if strictly_positive and dec <= Decimal("0"):
+        raise ValueError("Value must be greater than zero.")
+    if max_value is not None and dec > max_value:
+        raise ValueError(f"Value must not exceed {max_value}.")
+
+    quantum = Decimal(10) ** -places
+    return dec.quantize(quantum, rounding=ROUND_HALF_EVEN)
+
+
+def _validate_weight(value: Any) -> Decimal:
+    return _parse_decimal(value, places=3, allow_negative=False)
+
+
+def _validate_positive_weight(value: Any) -> Decimal:
+    return _parse_decimal(value, places=3, allow_negative=False, strictly_positive=True)
+
+
+def _validate_signed_weight(value: Any) -> Decimal:
+    return _parse_decimal(value, places=3, allow_negative=True)
+
+
+def _validate_percentage(value: Any) -> Decimal:
+    return _parse_decimal(value, places=2, allow_negative=False, max_value=Decimal("100.00"))
+
+
+def _validate_money(value: Any) -> Decimal:
+    return _parse_decimal(value, places=2, allow_negative=False)
+
+
+def _validate_confidence(value: Any) -> Decimal:
+    return _parse_decimal(value, places=2, allow_negative=False, max_value=Decimal("1.00"))
+
+
+def _serialize_decimal(value: Decimal) -> str:
+    return format(value, "f")
+
+
+WeightDecimal = Annotated[
+    Decimal,
+    BeforeValidator(_validate_weight),
+    PlainSerializer(_serialize_decimal, return_type=str, when_used="json"),
+]
+
+PositiveWeightDecimal = Annotated[
+    Decimal,
+    BeforeValidator(_validate_positive_weight),
+    PlainSerializer(_serialize_decimal, return_type=str, when_used="json"),
+]
+
+SignedWeightDecimal = Annotated[
+    Decimal,
+    BeforeValidator(_validate_signed_weight),
+    PlainSerializer(_serialize_decimal, return_type=str, when_used="json"),
+]
+
+PctDecimal = Annotated[
+    Decimal,
+    BeforeValidator(_validate_percentage),
+    PlainSerializer(_serialize_decimal, return_type=str, when_used="json"),
+]
+
+MoneyDecimal = Annotated[
+    Decimal,
+    BeforeValidator(_validate_money),
+    PlainSerializer(_serialize_decimal, return_type=str, when_used="json"),
+]
+
+ConfidenceDecimal = Annotated[
+    Decimal,
+    BeforeValidator(_validate_confidence),
+    PlainSerializer(_serialize_decimal, return_type=str, when_used="json"),
+]
+
+
+class OcrResult(BaseModel):
+    """Structured extraction returned by Gemini 2.0 Flash Vision OCR."""
+
+    weight_grams: PositiveWeightDecimal
+    purity_karat: str = Field(..., min_length=1, max_length=16)
+    ornament_type: str = Field(..., min_length=1, max_length=120)
+    notes: str | None = None
+    confidence: ConfidenceDecimal
+
+
+class IssueJobRequest(BaseModel):
+    """Payload to issue a new gold job-work order to a karigar."""
+
+    jeweller_id: int = Field(default=1, ge=1)
+    karigar_id: int = Field(..., ge=1)
+    ornament_type: str = Field(..., min_length=1, max_length=120)
+    craft_type: CraftType
+    purity_karat: str = Field(..., min_length=1, max_length=16)
+    issued_weight_g: PositiveWeightDecimal
+    agreed_ghat_pct: PctDecimal
+    piece_rate_wage: MoneyDecimal = Decimal("0.00")
+    due_date: datetime
+    scale_photo_path: str | None = None
+    notes: str | None = None
+
+
+class JobOut(BaseModel):
+    """Serialized job-work order returned by API endpoints."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    jeweller_id: int
+    karigar_id: int
+    ornament_type: str
+    craft_type: CraftType
+    purity_karat: str
+    issued_weight_g: WeightDecimal
+    agreed_ghat_pct: PctDecimal
+    agreed_ghat_g: WeightDecimal
+    wastage_status: WastageStatus
+    wastage_note: str | None = None
+    piece_rate_wage: MoneyDecimal
+    due_date: datetime
+    status: JobStatus
+    milestone: Milestone
+    issue_hash: str
+    scale_photo_path: str | None = None
+    voice_audio_path: str | None = None
+    voice_script: str | None = None
+    returned_ornament_g: WeightDecimal | None = None
+    returned_scrap_g: WeightDecimal | None = None
+    variance_g: SignedWeightDecimal | None = None
+    jeweller_approved_at: datetime | None = None
+    karigar_approved_at: datetime | None = None
+    settlement_hash: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ConfirmRequest(BaseModel):
+    """Karigar co-sign confirmation request."""
+
+    method: Literal["tap", "voice"]
+    voice_transcript: str | None = None
+
+
+class MilestoneRequest(BaseModel):
+    """Workshop milestone progression update."""
+
+    milestone: Milestone
+    note: str | None = None
+
+
+class ReturnRequest(BaseModel):
+    """Returned gold weights submitted for zero-drift reconciliation."""
+
+    returned_ornament_g: WeightDecimal
+    returned_scrap_g: WeightDecimal
+
+
+class SettlementResult(BaseModel):
+    """Deterministic Decimal reconciliation output for a job return."""
+
+    issued_g: WeightDecimal
+    ornament_g: WeightDecimal
+    scrap_g: WeightDecimal
+    agreed_ghat_g: WeightDecimal
+    variance_g: SignedWeightDecimal
+    status: Literal["BALANCED", "DISPUTE_FLAGGED"]
+    deficit_mg: int
+    message: str
+
+
+class ApprovalRequest(BaseModel):
+    """Dual-party settlement sign-off request."""
+
+    party: Literal["jeweller", "karigar"]
+
+
+class KarigarOut(BaseModel):
+    """Karigar account summary."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    phone: str
+    preferred_language: Language
+    kari_kosh_score: int
+    jobs_completed: int
+    jobs_disputed: int
+    total_gold_handled_g: WeightDecimal
+    on_time_deliveries: int
+
+
+class KariKoshOut(BaseModel):
+    """KariKosh trust passport and credit-readiness profile for a karigar."""
+
+    score: int = Field(..., ge=0, le=100)
+    jobs_completed: int = Field(..., ge=0)
+    jobs_disputed: int = Field(..., ge=0)
+    on_time_rate: PctDecimal
+    total_gold_handled_g: WeightDecimal
+    loan_readiness: Literal["BUILDING", "GOOD", "EXCELLENT"]
+    recent_jobs: list[JobOut]
+
+
+class LedgerEventOut(BaseModel):
+    """Hash-chained immutable ledger event record."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    job_id: str
+    event_type: LedgerEventType
+    payload_json: str
+    prev_hash: str | None = None
+    event_hash: str
+    created_at: datetime
+
+
+class HealthResponse(BaseModel):
+    """Service health response."""
+
+    status: str
+    db: str
+    version: str
+
+
+class ErrorResponse(BaseModel):
+    """Uniform API error payload."""
+
+    error: str
+    detail: Any
