@@ -66,6 +66,13 @@ function getStoredActor(): string | null {
   return window.sessionStorage.getItem(ACTOR_STORAGE_KEY);
 }
 
+function clearStoredAuth(): void {
+  if (typeof window !== "undefined") {
+    window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    window.sessionStorage.removeItem(ACTOR_STORAGE_KEY);
+  }
+}
+
 async function performDemoLogin(role: "jeweller" | "karigar", id: number): Promise<string> {
   const response = await fetch(`${API_BASE_URL}/api/auth/demo-login`, {
     method: "POST",
@@ -90,18 +97,31 @@ async function ensureActorToken(role: "jeweller" | "karigar", id: number): Promi
   return performDemoLogin(role, id);
 }
 
-async function request<T>(path: string, init: RequestInit = {}, authToken?: string): Promise<T> {
+async function request<T>(
+  path: string,
+  init: RequestInit = {},
+  actor?: { role: "jeweller" | "karigar"; id: number },
+): Promise<T> {
   const isForm = init.body instanceof FormData;
-  const token = authToken ?? getStoredToken();
-  const headers: Record<string, string> = {
-    ...(isForm ? {} : { "Content-Type": "application/json" }),
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  const runFetch = async (token: string | null) => {
+    const headers: Record<string, string> = {
+      ...(isForm ? {} : { "Content-Type": "application/json" }),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
+    return fetch(`${API_BASE_URL}${path}`, {
+      ...init,
+      headers: { ...headers, ...(init.headers as Record<string, string> | undefined) },
+    });
   };
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...init,
-    headers: { ...headers, ...(init.headers as Record<string, string> | undefined) },
-  });
+  let token = actor ? await ensureActorToken(actor.role, actor.id) : getStoredToken();
+  let response = await runFetch(token);
+
+  if (response.status === 401 && actor) {
+    clearStoredAuth();
+    token = await performDemoLogin(actor.role, actor.id);
+    response = await runFetch(token);
+  }
 
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { detail?: unknown } | null;
@@ -141,13 +161,12 @@ const liveClient: ApiClient = {
   },
 
   async scanScale(image: Blob): Promise<OcrResult> {
-    const token = await ensureActorToken("jeweller", 1);
     const form = new FormData();
     form.append("scale_image", image, "scale.jpg");
     const res = await request<BackendIssueCandidates>(
       "/api/jobs/ocr",
       { method: "POST", body: form },
-      token,
+      { role: "jeweller", id: 1 },
     );
     if (res.status === "FAILED" || (!res.ocr_result && !res.weight_grams)) {
       throw new ApiError(422, res.message ?? "Could not extract weight from scale image.");
@@ -178,28 +197,27 @@ const liveClient: ApiClient = {
   },
 
   async issueJob(body: IssueJobRequest): Promise<Job> {
-    const token = await ensureActorToken("jeweller", body.jeweller_id || 1);
     const job = await request<Job>(
       "/api/jobs/issue",
       {
         method: "POST",
         body: JSON.stringify(body),
       },
-      token,
+      { role: "jeweller", id: body.jeweller_id || 1 },
     );
     return normalizeJobMedia(job);
   },
 
   async listJobs(filter) {
-    const token =
+    const actor: { role: "jeweller" | "karigar"; id: number } =
       filter?.karigarId !== undefined
-        ? await ensureActorToken("karigar", filter.karigarId)
-        : await ensureActorToken("jeweller", 1);
+        ? { role: "karigar", id: filter.karigarId }
+        : { role: "jeweller", id: 1 };
     const params = new URLSearchParams();
     if (filter?.karigarId !== undefined) params.set("karigar_id", String(filter.karigarId));
     if (filter?.status) params.set("status", filter.status);
     const qs = params.toString();
-    const jobs = await request<Job[]>(`/api/jobs${qs ? `?${qs}` : ""}`, {}, token);
+    const jobs = await request<Job[]>(`/api/jobs${qs ? `?${qs}` : ""}`, {}, actor);
     return jobs.map(normalizeJobMedia);
   },
 
@@ -226,37 +244,50 @@ const liveClient: ApiClient = {
   },
 
   async confirmJob(id: string, body) {
-    const job = await request<Job>(`/api/jobs/${id}/confirm`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    });
+    const storedKarigar =
+      typeof window !== "undefined" ? Number(window.localStorage.getItem("swarnasetu_karigar_id") || "1") : 1;
+    const job = await request<Job>(
+      `/api/jobs/${id}/confirm`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+      { role: "karigar", id: storedKarigar },
+    );
     return normalizeJobMedia(job);
   },
 
   async advanceMilestone(id: string, milestone: Milestone, note?: string) {
-    const job = await request<Job>(`/api/jobs/${id}/milestone`, {
-      method: "POST",
-      body: JSON.stringify({ milestone, note: note ?? "" }),
-    });
+    const storedKarigar =
+      typeof window !== "undefined" ? Number(window.localStorage.getItem("swarnasetu_karigar_id") || "1") : 1;
+    const job = await request<Job>(
+      `/api/jobs/${id}/milestone`,
+      {
+        method: "POST",
+        body: JSON.stringify({ milestone, note: note ?? "" }),
+      },
+      { role: "karigar", id: storedKarigar },
+    );
     return normalizeJobMedia(job);
   },
 
   async submitReturn(id: string, body) {
-    const token = await ensureActorToken("jeweller", 1);
     const res = await request<SettlementResult | { settlement: SettlementResult; job: Job }>(
       `/api/jobs/${id}/return`,
       {
         method: "POST",
         body: JSON.stringify(body),
       },
-      token,
+      { role: "jeweller", id: 1 },
     );
     return "settlement" in res ? res.settlement : res;
   },
 
   async approveSettlement(id: string, party: "jeweller" | "karigar", approvingRevision?: number) {
-    const token =
-      party === "jeweller" ? await ensureActorToken("jeweller", 1) : getStoredToken() ?? undefined;
+    const storedKarigar =
+      typeof window !== "undefined" ? Number(window.localStorage.getItem("swarnasetu_karigar_id") || "1") : 1;
+    const actor: { role: "jeweller" | "karigar"; id: number } =
+      party === "jeweller" ? { role: "jeweller", id: 1 } : { role: "karigar", id: storedKarigar };
     const body =
       approvingRevision !== undefined
         ? { party, approving_revision: approvingRevision }
@@ -267,19 +298,21 @@ const liveClient: ApiClient = {
         method: "POST",
         body: JSON.stringify(body),
       },
-      token,
+      actor,
     );
     return normalizeJobMedia(job);
   },
 
   async listKarigars() {
-    const token = await ensureActorToken("jeweller", 1);
-    return request<KarigarSummary[]>("/api/karigars", {}, token);
+    return request<KarigarSummary[]>("/api/karigars", {}, { role: "jeweller", id: 1 });
   },
 
   async getKarigar(id: number) {
-    const token = await ensureActorToken("karigar", id);
-    const profile = await request<KarigarProfile>(`/api/karigars/${id}`, {}, token);
+    const profile = await request<KarigarProfile>(
+      `/api/karigars/${id}`,
+      {},
+      { role: "karigar", id },
+    );
     return {
       ...profile,
       kari_kosh: {
@@ -290,8 +323,7 @@ const liveClient: ApiClient = {
   },
 
   async getKarigarLedger(id: number) {
-    const token = await ensureActorToken("karigar", id);
-    return request<LedgerEventOut[]>(`/api/karigars/${id}/ledger`, {}, token);
+    return request<LedgerEventOut[]>(`/api/karigars/${id}/ledger`, {}, { role: "karigar", id });
   },
 };
 
