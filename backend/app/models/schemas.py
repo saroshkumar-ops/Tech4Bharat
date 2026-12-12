@@ -7,7 +7,7 @@ and serialize as strings in JSON outputs to prevent precision loss.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN
 from enum import Enum
 from typing import Annotated, Any, Literal
@@ -192,13 +192,121 @@ ConfidenceDecimal = Annotated[
 
 
 class OcrResult(BaseModel):
-    """Structured extraction returned by Gemini 2.0 Flash Vision OCR."""
+    """Structured extraction returned by Vision OCR (candidate values requiring human confirmation)."""
 
     weight_grams: PositiveWeightDecimal
     purity_karat: str = Field(..., min_length=1, max_length=16)
     ornament_type: str = Field(..., min_length=1, max_length=120)
     notes: str | None = None
     confidence: ConfidenceDecimal
+    suggested_craft_type: CraftType | None = None
+    requires_human_confirmation: bool = True
+    prompt_version: str | None = None
+
+
+VisionFailureCode = Literal[
+    "TIMEOUT",
+    "PROVIDER_ERROR",
+    "MALFORMED_OUTPUT",
+    "INVALID_IMAGE",
+    "UNSUPPORTED_MIME",
+    "IMAGE_TOO_LARGE",
+]
+
+VisionIssueCode = Literal[
+    "SCALE_UNREADABLE",
+    "UNKNOWN_UNIT",
+    "UNIT_CONVERTED",
+    "PURITY_MISSING",
+    "PURITY_NOT_STANDARD",
+    "WEIGHT_CONFLICT_BETWEEN_IMAGES",
+    "LOW_PRECISION",
+    "AMBIGUOUS_DISPLAY",
+    "INVALID_DUE_DATE",
+    "MODEL_UNAVAILABLE",
+]
+
+
+class ExtractionIssue(BaseModel):
+    """Typed non-fatal warning or ambiguity recorded during Vision OCR."""
+
+    code: VisionIssueCode
+    field: str | None = None
+    message: str
+
+
+class EvidenceRef(BaseModel):
+    """Provenance reference for a validated, content-addressed uploaded image."""
+
+    digest: str = Field(..., min_length=64, max_length=64)
+    path: str
+    mime_type: Literal["image/jpeg", "image/png", "image/webp"]
+    size_bytes: int = Field(..., ge=1)
+    saved_at: datetime
+
+
+class ScaleReadingResult(BaseModel):
+    """Candidate digital scale extraction (never authoritative until human confirms)."""
+
+    status: Literal["OK", "PARTIAL", "FAILED"]
+    failure_code: VisionFailureCode | None = None
+    message: str
+    prompt_version: str
+    evidence_digest: str | None = None
+    weight_grams: WeightDecimal | None = None
+    raw_value: str | None = None
+    unit_as_shown: str | None = None
+    raw_display_text: str | None = None
+    ambiguity_flags: list[str] = Field(default_factory=list)
+    precision_warning: bool = False
+    issues: list[ExtractionIssue] = Field(default_factory=list)
+    requires_human_confirmation: bool = True
+
+
+class ChitReadingResult(BaseModel):
+    """Candidate handwritten/printed order chit extraction (untrusted text data)."""
+
+    status: Literal["OK", "PARTIAL", "FAILED"]
+    failure_code: VisionFailureCode | None = None
+    message: str
+    prompt_version: str
+    evidence_digest: str | None = None
+    purity_karat: str | None = None
+    ornament_type: str | None = None
+    weight_grams: WeightDecimal | None = None
+    requested_ghat_pct: PctDecimal | None = None
+    piece_rate_wage: MoneyDecimal | None = None
+    due_date: date | None = None
+    karigar_name: str | None = None
+    notes: str | None = None
+    field_sources: dict[str, Literal["chit"]] = Field(default_factory=dict)
+    issues: list[ExtractionIssue] = Field(default_factory=list)
+    requires_human_confirmation: bool = True
+
+
+class IssueCandidates(BaseModel):
+    """Combined candidate extraction from scale and optional chit images."""
+
+    status: Literal["OK", "PARTIAL", "FAILED"]
+    failure_code: VisionFailureCode | None = None
+    message: str
+    prompt_version: str
+    evidence_digests: dict[str, str] = Field(default_factory=dict)
+    weight_grams: WeightDecimal | None = None
+    purity_karat: str | None = None
+    ornament_type: str | None = None
+    notes: str | None = None
+    requested_ghat_pct: PctDecimal | None = None
+    piece_rate_wage: MoneyDecimal | None = None
+    due_date: date | None = None
+    karigar_name: str | None = None
+    ocr_result: OcrResult | None = None
+    scale_reading: ScaleReadingResult | None = None
+    chit_reading: ChitReadingResult | None = None
+    field_status: dict[str, Literal["CANDIDATE", "MISSING", "CONFLICT"]] = Field(default_factory=dict)
+    issues: list[ExtractionIssue] = Field(default_factory=list)
+    suggested_craft_type: CraftType | None = None
+    requires_human_confirmation: bool = True
 
 
 class IssueJobRequest(BaseModel):

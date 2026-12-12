@@ -16,6 +16,10 @@ class Settings(BaseSettings):
 
     DATABASE_URL: str = "sqlite:///./swarnasetu.db"
     GEMINI_API_KEY: str | None = None
+    GEMINI_MODEL_ID: str = "gemini-2.5-flash"
+    VISION_TIMEOUT_S: float = Field(default=10.0, gt=0)
+    VISION_MAX_IMAGE_MB: int = Field(default=8, ge=1)
+    UPLOADS_DIR: str = "uploads"
     CORS_ORIGINS: str = "http://localhost:3000"
     ENV: str = "development"
     SETTLEMENT_TOLERANCE_G: Decimal = Decimal("0.005")
