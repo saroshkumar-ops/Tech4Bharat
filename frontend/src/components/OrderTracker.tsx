@@ -57,11 +57,11 @@ export function OrderTracker({
     return map;
   }, [jobs]);
 
-  const handleJewellerApprove = async (jobId: string) => {
+  const handleJewellerApprove = async (jobId: string, returnRevision?: number) => {
     setApprovingId(jobId);
     setActionError(null);
     try {
-      await api.approveSettlement(jobId, "jeweller");
+      await api.approveSettlement(jobId, "jeweller", returnRevision);
       onMutated();
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : "Could not approve settlement.");
@@ -216,7 +216,7 @@ export function OrderTracker({
                     <Button
                       variant="confirm"
                       loading={approvingId === job.id}
-                      onClick={() => void handleJewellerApprove(job.id)}
+                      onClick={() => void handleJewellerApprove(job.id, job.return_revision)}
                     >
                       Approve Settlement
                     </Button>

@@ -18,10 +18,10 @@ import type {
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const CRAFT_BANDS: Record<CraftType, { min: string; max: string }> = {
-  CASTING: { min: "1.50", max: "3.50" },
-  PLAIN_HANDCRAFTED: { min: "2.50", max: "4.50" },
-  FILIGREE: { min: "5.50", max: "8.50" },
-  STONE_SETTING: { min: "6.00", max: "9.50" },
+  CASTING: { min: "1.50", max: "2.50" },
+  PLAIN_HANDCRAFTED: { min: "3.00", max: "4.00" },
+  FILIGREE: { min: "6.00", max: "9.00" },
+  STONE_SETTING: { min: "6.00", max: "9.00" },
 };
 
 const VOICE_SCRIPTS: Record<Language, (job: Job) => string> = {
@@ -80,13 +80,13 @@ let jobsStore: Job[] = [
     karigar_name: "Ramesh",
     jeweller_name: "Lakshmi Jewellers",
     ornament_type: "Temple Bangles",
-    craft_type: "CASTING",
+    craft_type: "PLAIN_HANDCRAFTED",
     purity_karat: "22K",
     issued_weight_g: "54.250",
     agreed_ghat_pct: "3.50",
     agreed_ghat_g: "1.899",
     wastage_status: "GREEN",
-    wastage_note: "Within fair casting band (1.50%–3.50%).",
+    wastage_note: "Within fair plain handcrafted band (3.00%–4.00%).",
     piece_rate_wage: "4500.00",
     due_date: new Date(Date.now() + 4 * 86400 * 1000).toISOString(),
     status: "PENDING_KARIGAR_SIGN",

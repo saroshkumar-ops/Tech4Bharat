@@ -16,10 +16,10 @@ import { parseRupees } from "@/lib/money";
 import type { CraftType, Job, KarigarSummary, OcrResult } from "@/lib/types";
 
 const CRAFT_OPTIONS: Array<{ value: CraftType; label: string }> = [
-  { value: "CASTING", label: "Die-Casting (1.5%–3.5%)" },
-  { value: "PLAIN_HANDCRAFTED", label: "Plain Handcrafted (2.5%–4.5%)" },
-  { value: "FILIGREE", label: "Filigree / Nakashi (5.5%–8.5%)" },
-  { value: "STONE_SETTING", label: "Stone Setting (6.0%–9.5%)" },
+  { value: "PLAIN_HANDCRAFTED", label: "Plain Handcrafted (3.0%–4.0%)" },
+  { value: "CASTING", label: "Die-Casting (1.5%–2.5%)" },
+  { value: "FILIGREE", label: "Filigree / Nakashi (6.0%–9.0%)" },
+  { value: "STONE_SETTING", label: "Stone Setting (6.0%–9.0%)" },
 ];
 
 export function IssueJobForm({
@@ -34,7 +34,7 @@ export function IssueJobForm({
   const [verified, setVerified] = useState(false);
   const [purity, setPurity] = useState("22K");
   const [ornament, setOrnament] = useState("Temple Bangles");
-  const [craftType, setCraftType] = useState<CraftType>("CASTING");
+  const [craftType, setCraftType] = useState<CraftType>("PLAIN_HANDCRAFTED");
   const [wastagePct, setWastagePct] = useState("3.50");
   const [wageText, setWageText] = useState("4500.00");
   const [dueDate, setDueDate] = useState(() => {

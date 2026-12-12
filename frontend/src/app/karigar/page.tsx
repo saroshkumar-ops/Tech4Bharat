@@ -107,11 +107,11 @@ export default function KarigarPage() {
     }
   };
 
-  const handleApproveSettlement = async (jobId: string) => {
+  const handleApproveSettlement = async (jobId: string, returnRevision?: number) => {
     setBusyId(jobId);
     setErrorMsg(null);
     try {
-      await api.approveSettlement(jobId, "karigar");
+      await api.approveSettlement(jobId, "karigar", returnRevision);
       await refreshAll();
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : "Could not approve settlement.");
@@ -236,7 +236,7 @@ export default function KarigarPage() {
                       size="xl"
                       variant="confirm"
                       loading={busyId === job.id}
-                      onClick={() => void handleApproveSettlement(job.id)}
+                      onClick={() => void handleApproveSettlement(job.id, job.return_revision)}
                       icon={<CheckCircle2 className="h-6 w-6" />}
                       className="w-full"
                     >

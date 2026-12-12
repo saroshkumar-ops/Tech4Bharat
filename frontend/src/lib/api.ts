@@ -41,7 +41,7 @@ export interface ApiClient {
     id: string,
     body: { returned_ornament_g: string; returned_scrap_g: string },
   ): Promise<SettlementResult>;
-  approveSettlement(id: string, party: "jeweller" | "karigar"): Promise<Job>;
+  approveSettlement(id: string, party: "jeweller" | "karigar", approvingRevision?: number): Promise<Job>;
   listKarigars(): Promise<KarigarSummary[]>;
   getKarigar(id: number): Promise<KarigarProfile>;
   getKarigarLedger(id: number): Promise<LedgerEventOut[]>;
@@ -149,10 +149,14 @@ const liveClient: ApiClient = {
     });
   },
 
-  async approveSettlement(id: string, party: "jeweller" | "karigar") {
+  async approveSettlement(id: string, party: "jeweller" | "karigar", approvingRevision?: number) {
+    const body =
+      approvingRevision !== undefined
+        ? { party, approving_revision: approvingRevision }
+        : { party };
     const job = await request<Job>(`/api/jobs/${id}/approve`, {
       method: "POST",
-      body: JSON.stringify({ party }),
+      body: JSON.stringify(body),
     });
     return normalizeJobMedia(job);
   },
@@ -216,7 +220,8 @@ export const api: ApiClient = {
   confirmJob: (id, body) => getClient().confirmJob(id, body),
   advanceMilestone: (id, milestone, note) => getClient().advanceMilestone(id, milestone, note),
   submitReturn: (id, body) => getClient().submitReturn(id, body),
-  approveSettlement: (id, party) => getClient().approveSettlement(id, party),
+  approveSettlement: (id, party, approvingRevision) =>
+    getClient().approveSettlement(id, party, approvingRevision),
   listKarigars: () => getClient().listKarigars(),
   getKarigar: (id) => getClient().getKarigar(id),
   getKarigarLedger: (id) => getClient().getKarigarLedger(id),

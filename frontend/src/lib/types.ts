@@ -32,6 +32,7 @@ export interface PolicyCheck {
   agreed_ghat_g: DecimalString;
   message: string;
   direction?: "WITHIN" | "ABOVE" | "BELOW";
+  policy_version?: string;
 }
 
 export interface VoiceContract {
@@ -79,6 +80,7 @@ export interface Job {
   jeweller_approved_at: string | null;
   karigar_approved_at: string | null;
   settlement_hash: string | null;
+  return_revision?: number;
   created_at: string;
   updated_at: string;
   karigar_name?: string;
