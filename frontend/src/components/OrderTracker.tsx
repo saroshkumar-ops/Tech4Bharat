@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { MilestoneStepper } from "@/components/MilestoneStepper";
 import { ReconciliationCard } from "@/components/ReconciliationCard";
@@ -33,6 +34,7 @@ export function OrderTracker({
   isLoading: boolean;
   onMutated: () => void;
 }) {
+  const router = useRouter();
   const [filter, setFilter] = useState<FilterKey>("ALL");
   const [expandedReturnId, setExpandedReturnId] = useState<string | null>(null);
   const [latestResults, setLatestResults] = useState<Record<string, SettlementResult>>({});
@@ -156,8 +158,23 @@ export function OrderTracker({
                     {job.purity_karat} · Ghat {job.agreed_ghat_pct}% ({job.agreed_ghat_g} g) · Wage{" "}
                     {formatInr(wagePaise)} · {formatDueLabel(job.due_date)}
                   </p>
-                  <p className="font-mono text-[11px] text-ink-600">
-                    Issue hash {shortHash(job.issue_hash, 8)}
+                  <p className="flex items-center gap-3 font-mono text-[11px] text-ink-600">
+                    <span>Issue hash {shortHash(job.issue_hash, 8)}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (typeof window !== "undefined") {
+                          window.localStorage.setItem(
+                            "swarnasetu_karigar_id",
+                            String(job.karigar_id),
+                          );
+                        }
+                        router.push("/karigar");
+                      }}
+                      className="font-sans font-semibold text-ink-900 underline underline-offset-2 hover:text-gold-700 cursor-pointer"
+                    >
+                      View as {job.karigar_name ?? `Karigar #${job.karigar_id}`} →
+                    </button>
                   </p>
                 </div>
 

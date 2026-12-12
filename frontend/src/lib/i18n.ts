@@ -1,4 +1,4 @@
-import type { Language } from "@/lib/types";
+import type { UiLanguage } from "@/lib/types";
 
 const EN_KEYS = {
   needsYourOk: "Needs your OK",
@@ -27,7 +27,8 @@ export type MessageKey = keyof typeof EN_KEYS;
 export const ENGLISH_MESSAGES: Record<MessageKey, string> = EN_KEYS;
 type Dictionary = Record<MessageKey, string>;
 
-export const MESSAGES: Record<Language, Dictionary> = {
+export const MESSAGES: Record<UiLanguage, Dictionary> = {
+  EN: EN_KEYS,
   KN: {
     needsYourOk: "ನಿಮ್ಮ ಒಪ್ಪಿಗೆ ಬೇಕು",
     listen: "ಕೇಳಿ",
@@ -96,12 +97,13 @@ export const MESSAGES: Record<Language, Dictionary> = {
   },
 };
 
-export const LANGUAGE_NAMES: Record<Language, string> = {
+export const LANGUAGE_NAMES: Record<UiLanguage, string> = {
+  EN: "English",
   KN: "ಕನ್ನಡ",
   HI: "हिन्दी",
   TE: "తెలుగు",
 };
 
-export function useT(language: Language) {
+export function useT(language: UiLanguage) {
   return (key: MessageKey): string => MESSAGES[language][key];
 }
