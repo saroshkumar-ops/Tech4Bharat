@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     SETTLEMENT_TOLERANCE_G: Decimal = Decimal("0.005")
     APP_VERSION: str = "0.1.0"
     AUTO_SEED: bool = Field(default=True)
+    AUTH_SECRET: str | None = None
+    AUTH_TOKEN_TTL_S: int = Field(default=86400, ge=60)
 
     model_config = SettingsConfigDict(
         env_file=".env",

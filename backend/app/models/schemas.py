@@ -322,6 +322,8 @@ class IssueJobRequest(BaseModel):
     piece_rate_wage: MoneyDecimal = Decimal("0.00")
     due_date: datetime
     scale_photo_path: str | None = None
+    scale_evidence_digest: str | None = Field(default=None, min_length=64, max_length=64)
+    chit_evidence_digest: str | None = Field(default=None, min_length=64, max_length=64)
     notes: str | None = None
     wastage_acknowledged: bool = False
 
@@ -373,6 +375,7 @@ class JobOut(BaseModel):
     issue_hash: str
     scale_photo_path: str | None = None
     voice_audio_path: str | None = None
+    voice_audio_url: str | None = None
     voice_script: str | None = None
     returned_ornament_g: WeightDecimal | None = None
     returned_scrap_g: WeightDecimal | None = None
@@ -381,6 +384,8 @@ class JobOut(BaseModel):
     jeweller_approved_at: datetime | None = None
     karigar_approved_at: datetime | None = None
     settlement_hash: str | None = None
+    wage_cleared_at: datetime | None = None
+    wage_clearance_note: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -404,6 +409,7 @@ class ReturnRequest(BaseModel):
 
     returned_ornament_g: WeightDecimal
     returned_scrap_g: WeightDecimal
+    return_evidence_digest: str | None = Field(default=None, min_length=64, max_length=64)
 
 
 class SettlementResult(BaseModel):
@@ -426,10 +432,15 @@ class SettlementResult(BaseModel):
 
 
 class ApprovalRequest(BaseModel):
-    """Dual-party settlement sign-off request."""
+    """Dual-party settlement sign-off request.
 
-    party: Literal["jeweller", "karigar"]
+    Actor identity is derived from the server-verified Bearer token; `party` is
+    optional/deprecated and rejected if it contradicts the authenticated role.
+    """
+
     approving_revision: int | None = Field(default=None, ge=0)
+    accept_variance: bool = False
+    party: Literal["jeweller", "karigar"] | None = None
 
 
 class KarigarOut(BaseModel):
@@ -457,6 +468,11 @@ class KariKoshOut(BaseModel):
     on_time_rate: PctDecimal
     total_gold_handled_g: WeightDecimal
     loan_readiness: Literal["BUILDING", "GOOD", "EXCELLENT"]
+    clean_settlements_pts: int = 0
+    on_time_pts: int = 0
+    volume_consistency_pts: int = 0
+    dispute_penalty_pts: int = 0
+    explanation: str | None = None
     recent_jobs: list[JobOut]
 
 
@@ -487,3 +503,62 @@ class ErrorResponse(BaseModel):
 
     error: str
     detail: Any
+
+
+class DemoLoginRequest(BaseModel):
+    """Demo-only role authentication request."""
+
+    role: Literal["jeweller", "karigar"]
+    id: int = Field(..., ge=1)
+
+
+class DemoLoginResponse(BaseModel):
+    """Signed demo session token response."""
+
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    role: Literal["jeweller", "karigar"]
+    id: int
+    name: str
+    expires_at: datetime
+    demo_only: bool = True
+    notice: str = "Demo authentication only (no password/OTP). Not for production security."
+
+
+class ReconcilePreviewRequest(BaseModel):
+    """Read-only hypothetical reconciliation input."""
+
+    ornament_g: WeightDecimal
+    scrap_g: WeightDecimal
+
+
+class ChainVerificationOut(BaseModel):
+    """Hash-chain verification status attached to ledger listings."""
+
+    valid: bool
+    length: int
+    first_broken_index: int | None = None
+    reason: str | None = None
+
+
+class JobLedgerOut(BaseModel):
+    """Scoped job ledger events with live SHA-256 chain verification."""
+
+    job_id: str
+    events: list[LedgerEventOut]
+    chain_verification: ChainVerificationOut
+
+
+class ReturnWithJobOut(BaseModel):
+    """Combined return reconciliation result and updated job snapshot."""
+
+    settlement: SettlementResult
+    job: JobOut
+
+
+class KarigarDetailOut(BaseModel):
+    """Scoped karigar profile, KariKosh trust passport, and visible job history."""
+
+    karigar: KarigarOut
+    kari_kosh: KariKoshOut
+    jobs: list[JobOut]

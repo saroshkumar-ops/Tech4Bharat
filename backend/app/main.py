@@ -14,10 +14,15 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.api.routes_auth import router as auth_router
+from app.api.routes_jobs import router as jobs_router
+from app.api.routes_karigars import router as karigars_router
+from app.core.auth import ensure_auth_configured
 from app.core.config import settings
 from app.db.database import SessionLocal, init_db
 from app.db.seed import seed_if_empty
 from app.models.schemas import ErrorResponse, HealthResponse
+from app.services.errors import ServiceError
 
 logging.basicConfig(
     level=logging.INFO,
@@ -45,6 +50,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         _mask_db_url(settings.DATABASE_URL),
         settings.SETTLEMENT_TOLERANCE_G,
     )
+    ensure_auth_configured()
     init_db()
     if settings.AUTO_SEED:
         seeded = seed_if_empty()
@@ -65,8 +71,15 @@ app.add_middleware(
     allow_origins=settings.cors_origins_list,
     allow_credentials=True,
     allow_methods=["*"],
-    allow_headers=["*"],
+    allow_headers=["Authorization", "Content-Type", "*"],
 )
+
+
+@app.exception_handler(ServiceError)
+async def service_exception_handler(_request: Request, exc: ServiceError) -> JSONResponse:
+    """Return consistent JSON error structure for typed domain service exceptions."""
+    payload = ErrorResponse(error=exc.error_code, detail=jsonable_encoder(exc.detail))
+    return JSONResponse(status_code=exc.status_code, content=payload.model_dump(mode="json"))
 
 
 @app.exception_handler(RequestValidationError)
@@ -79,7 +92,8 @@ async def validation_exception_handler(_request: Request, exc: RequestValidation
 @app.exception_handler(StarletteHTTPException)
 async def http_exception_handler(_request: Request, exc: StarletteHTTPException) -> JSONResponse:
     """Return consistent JSON error structure for HTTP exceptions."""
-    payload = ErrorResponse(error="http_error", detail=exc.detail)
+    err_code = "unauthorized" if exc.status_code == status.HTTP_401_UNAUTHORIZED else "http_error"
+    payload = ErrorResponse(error=err_code, detail=exc.detail)
     return JSONResponse(status_code=exc.status_code, content=payload.model_dump(mode="json"))
 
 
@@ -110,3 +124,8 @@ def health_check() -> HealthResponse:
         db="connected",
         version=settings.APP_VERSION,
     )
+
+
+app.include_router(auth_router)
+app.include_router(jobs_router)
+app.include_router(karigars_router)
