@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
+  <rect width="640" height="360" fill="#181b26"/>
+  <rect x="44" y="34" width="330" height="292" rx="16" fill="#252a38" stroke="#3a4154" stroke-width="2"/>
+  <rect x="64" y="54" width="290" height="170" rx="10" fill="#10131c" stroke="#2f3548" stroke-width="2"/>
+  <text x="82" y="84" fill="#9aa4bf" font-family="monospace" font-size="14">PRECISION BALANCE · 0.001g</text>
+  <text x="82" y="158" fill="#e0b54a" font-family="monospace" font-size="62" font-weight="bold">36.000</text>
+  <text x="316" y="158" fill="#c9cdea" font-family="monospace" font-size="24">g</text>
+  <rect x="82" y="182" width="120" height="24" rx="4" fill="#1b263b"/>
+  <text x="92" y="199" fill="#7fd1b5" font-family="monospace" font-size="12">STABLE · TARE 0.000</text>
+  <text x="64" y="275" fill="#9aa4bf" font-family="sans-serif" font-size="13">22K Gold Rod</text>
+  <text x="64" y="298" fill="#7c859e" font-family="monospace" font-size="11">SCALE ID: CHICKPET-04</text>
+
+  <rect x="398" y="48" width="204" height="264" rx="4" fill="#f7f3e8" stroke="#d8d0bc" stroke-width="2"/>
+  <line x1="414" y1="92" x2="586" y2="92" stroke="#d8d0bc" stroke-width="1"/>
+  <line x1="414" y1="130" x2="586" y2="130" stroke="#d8d0bc" stroke-width="1"/>
+  <line x1="414" y1="168" x2="586" y2="168" stroke="#d8d0bc" stroke-width="1"/>
+  <line x1="414" y1="206" x2="586" y2="206" stroke="#d8d0bc" stroke-width="1"/>
+  <text x="414" y="82" fill="#171a2b" font-family="serif" font-size="17" font-weight="bold">Lakshmi Jewellers</text>
+  <text x="414" y="120" fill="#2c3347" font-family="sans-serif" font-size="14">Karigar: Suresh</text>
+  <text x="414" y="158" fill="#2c3347" font-family="sans-serif" font-size="14">Item: Plain Kadas</text>
+  <text x="414" y="196" fill="#2c3347" font-family="sans-serif" font-size="14">Purity: 22K · 36.000g</text>
+  <text x="414" y="242" fill="#8a620a" font-family="sans-serif" font-size="13" font-weight="bold">Standard batch</text>
+  <text x="414" y="288" fill="#4a5068" font-family="monospace" font-size="11">Ghat: 3.0% agreed</text>
+</svg>
