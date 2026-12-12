@@ -2,6 +2,7 @@
 export type DecimalString = string;
 
 export type Language = "KN" | "HI" | "TE";
+export type UiLanguage = Language | "EN";
 
 export type CraftType = "CASTING" | "PLAIN_HANDCRAFTED" | "FILIGREE" | "STONE_SETTING";
 
@@ -38,7 +39,7 @@ export interface PolicyCheck {
 }
 
 export interface VoiceContract {
-  language: Language | "kn" | "hi" | "te";
+  language: UiLanguage | "en" | "kn" | "hi" | "te";
   script: string;
   audio_url: string | null;
   engine: "EDGE_TTS" | "BROWSER_TTS";

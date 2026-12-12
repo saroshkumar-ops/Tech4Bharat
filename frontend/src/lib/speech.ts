@@ -1,6 +1,7 @@
-import type { Language } from "@/lib/types";
+import type { UiLanguage } from "@/lib/types";
 
-const LOCALE: Record<Language, string> = {
+const LOCALE: Record<UiLanguage, string> = {
+  EN: "en-IN",
   KN: "kn-IN",
   HI: "hi-IN",
   TE: "te-IN",
@@ -8,14 +9,14 @@ const LOCALE: Record<Language, string> = {
 
 export class SpeechUnavailableError extends Error {}
 
-function normalizeLang(language: Language | "kn" | "hi" | "te"): Language {
-  return language.toUpperCase() as Language;
+function normalizeLang(language: UiLanguage | "en" | "kn" | "hi" | "te"): UiLanguage {
+  return language.toUpperCase() as UiLanguage;
 }
 
 /** Resolves when speech ends. Rejects with SpeechUnavailableError if the device has no voice. */
 export function speakScript(
   script: string,
-  language: Language | "kn" | "hi" | "te",
+  language: UiLanguage | "en" | "kn" | "hi" | "te",
 ): Promise<void> {
   const lang = normalizeLang(language);
   return new Promise((resolve, reject) => {
@@ -42,7 +43,8 @@ export function speakScript(
   });
 }
 
-const AFFIRMATIVES: Record<Language, readonly string[]> = {
+const AFFIRMATIVES: Record<UiLanguage, readonly string[]> = {
+  EN: ["yes", "yeah", "confirm", "agreed", "ok", "okay"],
   KN: ["ಹೌದು", "ಸರಿ", "ಒಪ್ಪಿದೆ", "haudu", "houdu"],
   HI: ["हाँ", "हां", "जी", "ठीक है", "haan", "han"],
   TE: ["అవును", "సరే", "ఒప్పుకున్నాను", "avunu"],
@@ -60,7 +62,7 @@ const tokenise = (text: string): string[] =>
     .filter(Boolean);
 
 /** True only for a clear "yes". Any negative word wins, so "haudu illa" never signs. */
-export function isAffirmative(transcript: string, language: Language): boolean {
+export function isAffirmative(transcript: string, language: UiLanguage): boolean {
   const tokens = tokenise(transcript);
   if (tokens.length === 0) return false;
   if (tokens.some((t) => (NEGATIVES as readonly string[]).includes(t))) return false;
@@ -95,7 +97,7 @@ export function isRecognitionSupported(): boolean {
 }
 
 /** Hold-to-speak: start() on press, stop() on release. Resolves with transcript ("" if silent). */
-export function createRecogniser(language: Language) {
+export function createRecogniser(language: UiLanguage) {
   const win = window as unknown as {
     SpeechRecognition?: RecognitionCtor;
     webkitSpeechRecognition?: RecognitionCtor;

@@ -1,6 +1,7 @@
 "use client";
 
 import { CheckCircle2, Send } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ScaleScanner } from "@/components/ScaleScanner";
 import { WastageBadge } from "@/components/WastageBadge";
@@ -29,6 +30,7 @@ export function IssueJobForm({
   karigars: KarigarSummary[];
   onIssued: (job: Job) => void;
 }) {
+  const router = useRouter();
   const [karigarId, setKarigarId] = useState<number>(karigars[0]?.id ?? 1);
   const [weightText, setWeightText] = useState("54.250");
   const [verified, setVerified] = useState(false);
@@ -145,16 +147,29 @@ export function IssueJobForm({
           </div>
         )}
 
-        <Button
-          variant="secondary"
-          onClick={() => {
-            setIssuedJob(null);
-            setVerified(false);
-            setOutlierAck(false);
-          }}
-        >
-          Issue another order
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="primary"
+            onClick={() => {
+              if (typeof window !== "undefined") {
+                window.localStorage.setItem("swarnasetu_karigar_id", String(issuedJob.karigar_id));
+              }
+              router.push("/karigar");
+            }}
+          >
+            Open {issuedJob.karigar_name ?? `Karigar #${issuedJob.karigar_id}`}&apos;s View →
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setIssuedJob(null);
+              setVerified(false);
+              setOutlierAck(false);
+            }}
+          >
+            Issue another order
+          </Button>
+        </div>
       </section>
     );
   }

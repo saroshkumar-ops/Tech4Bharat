@@ -5,12 +5,12 @@ import type {
   Job,
   KarigarProfile,
   KarigarSummary,
-  Language,
   LedgerEventOut,
   Milestone,
   OcrResult,
   PolicyCheck,
   SettlementResult,
+  UiLanguage,
   VoiceContract,
 } from "@/lib/types";
 
@@ -35,7 +35,7 @@ export interface ApiClient {
   issueJob(request: IssueJobRequest): Promise<Job>;
   listJobs(filter?: { karigarId?: number; status?: string }): Promise<Job[]>;
   getJob(id: string): Promise<Job>;
-  getVoice(jobId: string, language: Language): Promise<VoiceContract>;
+  getVoice(jobId: string, language: UiLanguage): Promise<VoiceContract>;
   confirmJob(id: string, body: { method: "tap" | "voice"; voice_transcript?: string }): Promise<Job>;
   advanceMilestone(id: string, milestone: Milestone, note?: string): Promise<Job>;
   submitReturn(
@@ -226,7 +226,20 @@ const liveClient: ApiClient = {
     return normalizeJobMedia(job);
   },
 
-  async getVoice(jobId: string, language: Language): Promise<VoiceContract> {
+  async getVoice(jobId: string, language: UiLanguage): Promise<VoiceContract> {
+    if (language === "EN") {
+      const storedKarigar =
+        typeof window !== "undefined" ? Number(window.localStorage.getItem("swarnasetu_karigar_id") || "1") : 1;
+      const job = await request<Job>(`/api/jobs/${jobId}`, {}, { role: "karigar", id: storedKarigar });
+      const script = `${job.jeweller_name ?? "Lakshmi Jewellers"} issued ${job.issued_weight_g} g of ${job.purity_karat} gold for ${job.ornament_type} with ${job.agreed_ghat_pct}% ghat (${job.agreed_ghat_g} g). Say "Yes" or tap Confirm to accept.`;
+      return {
+        language: "en",
+        script,
+        audio_url: null,
+        engine: "BROWSER_TTS",
+        script_sha256: `en-${job.id}`,
+      };
+    }
     try {
       const voice = await request<VoiceContract>(
         `/api/jobs/${jobId}/voice?lang=${language.toLowerCase()}`,

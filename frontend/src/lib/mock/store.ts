@@ -5,12 +5,12 @@ import type {
   Job,
   KarigarProfile,
   KarigarSummary,
-  Language,
   LedgerEventOut,
   Milestone,
   OcrResult,
   PolicyCheck,
   SettlementResult,
+  UiLanguage,
   VoiceContract,
   WastageStatus,
 } from "@/lib/types";
@@ -24,7 +24,9 @@ const CRAFT_BANDS: Record<CraftType, { min: string; max: string }> = {
   STONE_SETTING: { min: "6.00", max: "9.00" },
 };
 
-const VOICE_SCRIPTS: Record<Language, (job: Job) => string> = {
+const VOICE_SCRIPTS: Record<UiLanguage, (job: Job) => string> = {
+  EN: (job) =>
+    `${job.jeweller_name ?? "Lakshmi Jewellers"} issued ${job.issued_weight_g} g of ${job.purity_karat} gold for ${job.ornament_type} with ${job.agreed_ghat_pct}% ghat (${job.agreed_ghat_g} g). Say “Yes” or tap Confirm to accept.`,
   KN: (job) =>
     `ಲಕ್ಷ್ಮಿ ಜ್ಯುವೆಲರ್ಸ್ ಅವರು ನಿಮಗೆ ${job.issued_weight_g} ಗ್ರಾಂ ${job.purity_karat} ಚಿನ್ನವನ್ನು ${job.ornament_type} ಮಾಡಲು ನೀಡಿದ್ದಾರೆ. ಘಾಟ್ ${job.agreed_ghat_pct} ಶೇಕಡಾ (${job.agreed_ghat_g} ಗ್ರಾಂ) ನಿಗದಿಯಾಗಿದೆ. ಒಪ್ಪಿದರೆ “ಹೌದು” ಎಂದು ಹೇಳಿ ಅಥವಾ ಹಸಿರು ಬಟನ್ ಒತ್ತಿ.`,
   HI: (job) =>
@@ -339,12 +341,12 @@ export const mockClient = {
     return found;
   },
 
-  async getVoice(jobId: string, language: Language): Promise<VoiceContract> {
+  async getVoice(jobId: string, language: UiLanguage): Promise<VoiceContract> {
     await delay(200);
     const job = jobsStore.find((j) => j.id === jobId) ?? jobsStore[0];
     const script = VOICE_SCRIPTS[language](job);
     return {
-      language,
+      language: language.toLowerCase() as VoiceContract["language"],
       script,
       audio_url: null,
       engine: "BROWSER_TTS",

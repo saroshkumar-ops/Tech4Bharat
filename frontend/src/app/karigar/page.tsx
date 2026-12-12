@@ -16,7 +16,7 @@ import { useJobs, useKarigarLedger, useKarigarProfile } from "@/lib/hooks";
 import { LANGUAGE_NAMES, useT } from "@/lib/i18n";
 import { parseGrams, type Milligrams } from "@/lib/mg";
 import { formatInr, parseRupees, type Paise } from "@/lib/money";
-import type { Language, Milestone } from "@/lib/types";
+import type { Milestone, UiLanguage } from "@/lib/types";
 
 const KARIGAR_STORAGE_KEY = "swarnasetu_karigar_id";
 const LANG_STORAGE_KEY = "swarnasetu_lang_override";
@@ -25,7 +25,7 @@ export default function KarigarPage() {
   const router = useRouter();
   const [karigarId, setKarigarId] = useState<number | null>(null);
   const [tab, setTab] = useState<"jobs" | "passport">("jobs");
-  const [langOverride, setLangOverride] = useState<Language | null>(null);
+  const [langOverride, setLangOverride] = useState<UiLanguage | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -43,7 +43,7 @@ export default function KarigarPage() {
     setKarigarId(parsed);
 
     const savedLang = window.localStorage.getItem(LANG_STORAGE_KEY);
-    if (savedLang === "KN" || savedLang === "HI" || savedLang === "TE") {
+    if (savedLang === "EN" || savedLang === "KN" || savedLang === "HI" || savedLang === "TE") {
       setLangOverride(savedLang);
     }
   }, [router]);
@@ -54,10 +54,10 @@ export default function KarigarPage() {
     karigarId ? { karigarId } : undefined,
   );
 
-  const language: Language = langOverride ?? profile?.karigar.preferred_language ?? "KN";
+  const language: UiLanguage = langOverride ?? profile?.karigar.preferred_language ?? "KN";
   const t = useT(language);
 
-  const switchLang = (next: Language) => {
+  const switchLang = (next: UiLanguage) => {
     setLangOverride(next);
     window.localStorage.setItem(LANG_STORAGE_KEY, next);
   };
@@ -134,7 +134,7 @@ export default function KarigarPage() {
           </div>
 
           <div className="flex items-center gap-1" role="group" aria-label="Choose language">
-            {(["KN", "HI", "TE"] as const).map((code) => {
+            {(["EN", "KN", "HI", "TE"] as const).map((code) => {
               const active = language === code;
               return (
                 <button

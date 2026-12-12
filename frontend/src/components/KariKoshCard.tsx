@@ -4,7 +4,7 @@ import { Check, CheckCircle2, Copy, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { formatDateTime, shortHash } from "@/lib/format";
 import { useT } from "@/lib/i18n";
-import type { KariKoshSummary, Language, LedgerEventOut } from "@/lib/types";
+import type { KariKoshSummary, LedgerEventOut, UiLanguage } from "@/lib/types";
 
 export function KariKoshCard({
   kosh,
@@ -13,7 +13,7 @@ export function KariKoshCard({
 }: {
   kosh: KariKoshSummary;
   ledger?: LedgerEventOut[];
-  language: Language;
+  language: UiLanguage;
 }) {
   const t = useT(language);
   const [copiedId, setCopiedId] = useState<string | null>(null);

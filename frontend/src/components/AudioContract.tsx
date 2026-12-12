@@ -19,7 +19,7 @@ import {
   speakScript,
   SpeechUnavailableError,
 } from "@/lib/speech";
-import type { Job, Language, PolicyCheck, VoiceContract } from "@/lib/types";
+import type { Job, PolicyCheck, UiLanguage, VoiceContract } from "@/lib/types";
 
 type PlaybackState = "idle" | "loading" | "playing" | "unavailable";
 
@@ -76,7 +76,7 @@ export function useContractAudio(voice: VoiceContract | undefined) {
 
 interface AudioContractProps {
   job: Job;
-  language: Language;
+  language: UiLanguage;
   mode: "sign" | "preview";
   onConfirm?: (method: "tap" | "voice", voiceTranscript?: string) => Promise<void>;
 }
