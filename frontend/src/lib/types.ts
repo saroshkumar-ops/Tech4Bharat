@@ -23,6 +23,8 @@ export interface OcrResult {
   ornament_type: string;
   notes: string;
   confidence: DecimalString;
+  suggested_craft_type?: CraftType | null;
+  scale_evidence_digest?: string | null;
 }
 
 export interface PolicyCheck {
@@ -136,5 +138,7 @@ export interface IssueJobRequest {
   piece_rate_wage: DecimalString;
   due_date: string | null;
   scale_photo_path: string | null;
+  scale_evidence_digest?: string | null;
   notes: string;
+  wastage_acknowledged?: boolean;
 }
