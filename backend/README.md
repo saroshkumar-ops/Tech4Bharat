@@ -91,6 +91,31 @@ DATABASE_URL=postgresql+psycopg2://user:password@localhost:5432/swarnasetu
 
 ---
 
+## Vision OCR (Task C)
+
+The Vision OCR service (`app/agents/vision_agent.py`, `VISION_PROMPT_VERSION = "2026.12.1-vision"`) extracts **unconfirmed candidate fields** from digital scale photos (`read_scale`), handwritten/printed order chits (`read_chit`), and combined issue intake (`extract_issue_candidates`). Humans must always confirm before issuing or settling gold (`requires_human_confirmation = True`).
+
+### What Is Extracted & Unit Normalization
+- **Scale (`read_scale`):** `displayed_value`, `unit_as_shown` (`g`, `kg`, `mg`, `ct`, `tola`, `oz`), `raw_display_text`, `ambiguity_flags`, normalized 3-dp `weight_grams`, and `precision_warning`.
+  - Conversion constants (`Decimal` only): `kg = 1000`, `mg = 0.001`, `ct = 0.2`, `tola = 11.6638038` (180 troy grains), `oz = 31.1034768` (troy ounce). Unknown/missing units are flagged (`UNKNOWN_UNIT`) instead of guessed.
+- **Chit (`read_chit`):** `purity_karat` (validated against `{24, 22, 18, 14}` without coercing non-standard karats), `ornament_type`, optional `weight_grams`, `requested_ghat_pct`, `piece_rate_wage`, `due_date`, `karigar_name`, and inert plain-text `notes`.
+- **Combined (`extract_issue_candidates`):** Reuses `OcrResult` (when core candidate fields exist), populates `suggested_craft_type` via `suggest_craft_type()`, flags scale-vs-chit weight disagreements `> 0.005g` as `CONFLICT` (without picking a winner), and attaches SHA-256 `evidence_digest` metadata.
+
+### Failure Codes & Configuration
+- **Typed `failure_code` values:** `TIMEOUT`, `PROVIDER_ERROR`, `MALFORMED_OUTPUT`, `INVALID_IMAGE`, `UNSUPPORTED_MIME`, `IMAGE_TOO_LARGE`.
+- **Config keys:** `GEMINI_API_KEY`, `GEMINI_MODEL_ID` (default `"gemini-2.5-flash"`), `VISION_TIMEOUT_S` (default `10.0`), `VISION_MAX_IMAGE_MB` (default `8`), `UPLOADS_DIR` (default `"uploads"`).
+- **Image handling:** Sniffs JPEG/PNG/WEBP magic bytes before calling any provider; optionally applies EXIF transpose + downscale to max `2048px` when Pillow is available (skips gracefully otherwise).
+
+### Honest Limitations
+- **Display glare & partial digits:** Reflective LED/LCD scale displays or cropped units can cause `SCALE_UNREADABLE` or misread digits.
+- **Handwriting variance:** Regional scripts, crossed-out numbers, and informal abbreviations on chits require manual verification.
+- **Tare vs net ambiguity:** A single photo cannot prove whether the scale was tared with a container or tray.
+- **Three decimal places != scale accuracy:** `0.001g` formatting reflects display/math precision, not calibration accuracy of a shop scale.
+- **No optical purity assay:** A photo cannot establish gold karat (`22K` vs `18K`); purity must come from explicit chit/human entry.
+- **Model confidence is not calibrated accuracy:** Any confidence hint on `OcrResult` is an uncalibrated indicator only.
+
+---
+
 ## Wastage Policy (Task D)
 
 The Wastage (Ghat) Policy Engine (`app/agents/wastage_agent.py`, `POLICY_VERSION = "2026.12.1-indicative"`) is **strictly advisory**: it informs both parties before gold issuance without blocking jobs or overriding human approval. Every `WastageCheck` carries `policy_version` (and includes it in `params`) for audit provenance.

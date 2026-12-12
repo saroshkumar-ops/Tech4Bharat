@@ -35,18 +35,59 @@ This contract defines the exact request/response schemas and demo payloads for S
 
 ## 2. Vision OCR
 
-### `POST /api/jobs/ocr`
+### `POST /api/jobs/ocr` *(Service in Task C; Route wired in Task F)*
 
-Accepts `multipart/form-data` with field `file` (scale / handwritten chit image).
+Accepts `multipart/form-data` with field `file` (scale image, and optional `chit_file` when paired). Returns **unconfirmed candidate values** (`requires_human_confirmation: true`); model `confidence` is an uncalibrated hint, not calibrated accuracy.
 
-**Response `200 OK` (`OcrResult`):**
+**Response `200 OK` (`OcrResult` — backward-compatible single/combined candidate shape):**
 ```json
 {
   "weight_grams": "54.250",
   "purity_karat": "22K",
   "ornament_type": "Temple Bangles",
   "notes": "Handwritten chit: Ramesh - urgent wedding batch",
-  "confidence": "0.97"
+  "confidence": "0.85",
+  "suggested_craft_type": "PLAIN_HANDCRAFTED",
+  "requires_human_confirmation": true,
+  "prompt_version": "2026.12.1-vision"
+}
+```
+
+**Service Output (`IssueCandidates` from `extract_issue_candidates`):**
+When called with scale + optional chit (or on `PARTIAL` / `FAILED` extraction), `extract_issue_candidates()` returns full provenance, per-field `field_status` (`"CANDIDATE" | "MISSING" | "CONFLICT"`), typed `issues`, `ocr_result` (nullable on `FAILED`/`CONFLICT`), and `failure_code` (`"TIMEOUT" | "PROVIDER_ERROR" | "MALFORMED_OUTPUT" | "INVALID_IMAGE" | "UNSUPPORTED_MIME" | "IMAGE_TOO_LARGE"`):
+```json
+{
+  "status": "PARTIAL",
+  "failure_code": null,
+  "message": "Weight conflict between scale and chit; human confirmation required.",
+  "prompt_version": "2026.12.1-vision",
+  "evidence_digests": {
+    "scale": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "chit": "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4"
+  },
+  "weight_grams": null,
+  "purity_karat": "22K",
+  "ornament_type": "Temple Bangles",
+  "notes": "Wedding batch",
+  "requested_ghat_pct": "3.50",
+  "piece_rate_wage": "4500.00",
+  "due_date": "2026-12-15",
+  "karigar_name": "Ramesh",
+  "ocr_result": null,
+  "field_status": {
+    "weight_grams": "CONFLICT",
+    "purity_karat": "CANDIDATE",
+    "ornament_type": "CANDIDATE"
+  },
+  "issues": [
+    {
+      "code": "WEIGHT_CONFLICT_BETWEEN_IMAGES",
+      "field": "weight_grams",
+      "message": "Scale shows 54.250 g while chit states 54.244 g (difference 0.006 g > 0.005 g). Please confirm the correct weight manually."
+    }
+  ],
+  "suggested_craft_type": "PLAIN_HANDCRAFTED",
+  "requires_human_confirmation": true
 }
 ```
 
