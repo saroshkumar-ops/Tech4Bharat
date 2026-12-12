@@ -240,6 +240,11 @@ export function evaluateWastagePolicy(
 }
 
 export const mockClient = {
+  async demoLogin(role: "jeweller" | "karigar", id: number): Promise<void> {
+    void role;
+    void id;
+  },
+
   async scanScale(image: Blob): Promise<OcrResult> {
     void image;
     await delay(900);

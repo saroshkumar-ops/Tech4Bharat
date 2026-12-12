@@ -42,6 +42,7 @@ export function IssueJobForm({
     return d.toISOString().slice(0, 10);
   });
   const [notes, setNotes] = useState("");
+  const [scaleDigest, setScaleDigest] = useState<string | null>(null);
   const [outlierAck, setOutlierAck] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -72,6 +73,8 @@ export function IssueJobForm({
     if (ocr.purity_karat) setPurity(ocr.purity_karat);
     if (ocr.ornament_type) setOrnament(ocr.ornament_type);
     if (ocr.notes) setNotes(ocr.notes);
+    if (ocr.suggested_craft_type) setCraftType(ocr.suggested_craft_type);
+    setScaleDigest(ocr.scale_evidence_digest ?? null);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -90,9 +93,11 @@ export function IssueJobForm({
         issued_weight_g: weightText.trim(),
         agreed_ghat_pct: wastagePct.trim(),
         piece_rate_wage: wageText.trim(),
-        due_date: dueDate ? `${dueDate}T18:00:00Z` : null,
+        due_date: dueDate ? `${dueDate}T18:00:00Z` : new Date(Date.now() + 4 * 86400 * 1000).toISOString(),
         scale_photo_path: null,
+        scale_evidence_digest: scaleDigest,
         notes: notes.trim(),
+        wastage_acknowledged: outlierAck,
       });
       setIssuedJob(created);
       onIssued(created);
