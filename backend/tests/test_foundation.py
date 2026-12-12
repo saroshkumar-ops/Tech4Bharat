@@ -551,6 +551,10 @@ def test_sqlite_triggers_installed_for_preexisting_table(tmp_path: Path) -> None
         }
     assert {"trg_ledger_events_no_update", "trg_ledger_events_no_delete"}.issubset(triggers_after)
 
+    with test_engine.connect() as conn:
+        job_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(job_orders)")).fetchall()}
+    assert "return_revision" in job_cols
+
     with pytest.raises(IntegrityError):
         with test_engine.begin() as conn:
             conn.execute(

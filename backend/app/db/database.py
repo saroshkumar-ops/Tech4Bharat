@@ -211,6 +211,7 @@ class JobOrder(Base):
     returned_ornament_g: Mapped[Decimal | None] = mapped_column(DecimalStr(places=3), nullable=True)
     returned_scrap_g: Mapped[Decimal | None] = mapped_column(DecimalStr(places=3), nullable=True)
     variance_g: Mapped[Decimal | None] = mapped_column(DecimalStr(places=3), nullable=True)
+    return_revision: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     jeweller_approved_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     karigar_approved_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     settlement_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -347,6 +348,11 @@ def init_db(target_engine: Engine | None = None) -> None:
     Base.metadata.create_all(bind=eng)
     if eng.dialect.name == "sqlite":
         with eng.begin() as conn:
+            cols = {row[1] for row in conn.execute(text("PRAGMA table_info(job_orders)")).fetchall()}
+            if "return_revision" not in cols:
+                conn.execute(
+                    text("ALTER TABLE job_orders ADD COLUMN return_revision INTEGER NOT NULL DEFAULT 0")
+                )
             conn.execute(text(_SQLITE_IMMUTABLE_UPDATE_TRIGGER.statement))
             conn.execute(text(_SQLITE_IMMUTABLE_DELETE_TRIGGER.statement))
     elif eng.dialect.name == "postgresql":

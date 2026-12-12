@@ -41,6 +41,7 @@ DATABASE_URL=postgresql+psycopg2://user:password@localhost:5432/swarnasetu
 
 - When `AUTO_SEED` is omitted, it defaults to `True` for `ENV != "production"` and `False` when `ENV=production` so demo data never contaminates a production database.
 - Set `AUTO_SEED=true` or `AUTO_SEED=false` explicitly to override this default.
+- On SQLite startup, `init_db()` automatically adds `return_revision` to pre-existing `job_orders` tables if missing (or you can delete and recreate local `swarnasetu.db`).
 
 ---
 
@@ -79,9 +80,20 @@ DATABASE_URL=postgresql+psycopg2://user:password@localhost:5432/swarnasetu
 
 ---
 
+## Agent-Readiness Notes
+
+- **Intended Read-Only / Advisory Agent Tools:**
+  - `reconcile()` (`app/agents/settlement_agent.py`) — pure `Decimal` reconciliation usable for both authoritative return checks and non-mutating what-if simulations; resolves `SETTLEMENT_TOLERANCE_G` at call time when `tolerance_g=None`.
+  - `check_wastage()` (`app/agents/wastage_agent.py`) — advisory-only wastage check returning structured `WastageCheck` with `policy_version`.
+- **Domain Mutations (NOT Agent Tools):**
+  - `transition()`, `register_return()`, and `apply_approval()` (`app/agents/settlement_agent.py`) mutate custody/settlement lifecycle state and are **never** exposed to an LLM/agent.
+- **Hard Guardrail:** Any future agentic orchestrator is strictly advisory and **never** receives `approve`, `settle`, wage-update, ghat-change, or trust-score mutation capability. Binding approvals require both authenticated human parties on the current `return_revision`.
+
+---
+
 ## Wastage Policy (Task D)
 
-The Wastage (Ghat) Policy Engine (`app/agents/wastage_agent.py`) is **strictly advisory**: it informs both parties before gold issuance without blocking jobs or overriding human approval.
+The Wastage (Ghat) Policy Engine (`app/agents/wastage_agent.py`, `POLICY_VERSION = "2026.12.1-indicative"`) is **strictly advisory**: it informs both parties before gold issuance without blocking jobs or overriding human approval. Every `WastageCheck` carries `policy_version` (and includes it in `params`) for audit provenance.
 
 ### Indicative Fair Ghat Bands
 
@@ -92,7 +104,7 @@ The Wastage (Ghat) Policy Engine (`app/agents/wastage_agent.py`) is **strictly a
 | `FILIGREE` | `6.00% – 9.00%` |
 | `STONE_SETTING` | `6.00% – 9.00%` |
 
-*(Note: These bands are indicative benchmarks from the PS 2.2 brief and must be validated with working karigars and jewellers in the field; they are never presented as legal or industry standards.)*
+*(Note: These bands are indicative benchmarks from the PS 2.2 brief—not validated industry or legal standards—and must be field-validated with working karigars and jewellers.)*
 
 ### AMBER / RED Margin Rule
 

@@ -25,6 +25,8 @@ _QUANTUM_3DP = Decimal("0.001")
 _QUANTUM_2DP = Decimal("0.01")
 _HUNDRED = Decimal("100")
 
+POLICY_VERSION: str = "2026.12.1-indicative"
+
 # AMBER tolerance margin rule:
 # Outside the indicative fair band, a ghat percentage is AMBER if its distance from
 # the nearest band edge is within max(1.50 percentage points, 25% of that band edge).
@@ -245,6 +247,7 @@ def check_wastage(
             )
 
     params: dict[str, str] = {
+        "policy_version": POLICY_VERSION,
         "status": status.value,
         "direction": direction,
         "craft_type": craft.value,
@@ -266,6 +269,7 @@ def check_wastage(
         params["purity_karat"] = f"{purity_karat}K"
 
     return WastageCheck(
+        policy_version=POLICY_VERSION,
         status=status,
         direction=direction,
         craft_type=craft,

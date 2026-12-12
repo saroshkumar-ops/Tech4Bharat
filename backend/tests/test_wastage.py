@@ -273,3 +273,19 @@ def test_wastage_check_json_serializes_decimals_as_strings() -> None:
     assert dumped["allowed_ghat_g"] == "6.510"
     assert dumped["ghat_pct"] == "12.00"
     assert dumped["excess_value_inr"] == "41232.00"
+
+
+def test_wastage_policy_version_populated_and_tracks_constant(monkeypatch: pytest.MonkeyPatch) -> None:
+    """WastageCheck and params expose policy_version and reflect POLICY_VERSION updates."""
+    import app.agents.wastage_agent as wa
+
+    res = check_wastage(CraftType.PLAIN_HANDCRAFTED, Decimal("3.50"), Decimal("54.250"))
+    assert res.policy_version == wa.POLICY_VERSION
+    assert res.params["policy_version"] == wa.POLICY_VERSION
+    dumped = json.loads(res.model_dump_json())
+    assert dumped["policy_version"] == "2026.12.1-indicative"
+
+    monkeypatch.setattr(wa, "POLICY_VERSION", "2026.12.2-field")
+    updated = check_wastage(CraftType.PLAIN_HANDCRAFTED, Decimal("3.50"), Decimal("54.250"))
+    assert updated.policy_version == "2026.12.2-field"
+    assert updated.params["policy_version"] == "2026.12.2-field"

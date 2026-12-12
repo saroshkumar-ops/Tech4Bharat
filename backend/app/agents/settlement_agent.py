@@ -58,6 +58,10 @@ class InvalidTransition(ValueError):
     """Raised when a job order state transition or approval action is illegal."""
 
 
+class StaleApprovalRevision(InvalidTransition):
+    """Raised when an approval targets an outdated or mismatched return_revision."""
+
+
 def _require_decimal(value: Any, name: str, *, allow_zero: bool = True, quantize_3dp: bool = True) -> Decimal:
     """Strictly validate that value is a finite, non-negative Python Decimal."""
     if not isinstance(value, Decimal):
@@ -83,7 +87,7 @@ def reconcile(
     ornament_g: Decimal,
     scrap_g: Decimal,
     agreed_ghat_g: Decimal,
-    tolerance_g: Decimal = settings.SETTLEMENT_TOLERANCE_G,
+    tolerance_g: Decimal | None = None,
     gold_rate_per_g: Decimal | None = None,
 ) -> SettlementResult:
     """Reconcile issued gold against ornament, scrap/hawa, and agreed ghat.
@@ -98,7 +102,8 @@ def reconcile(
     ornament = _require_decimal(ornament_g, "ornament_g")
     scrap = _require_decimal(scrap_g, "scrap_g")
     agreed_ghat = _require_decimal(agreed_ghat_g, "agreed_ghat_g")
-    tolerance = _require_decimal(tolerance_g, "tolerance_g")
+    effective_tolerance = settings.SETTLEMENT_TOLERANCE_G if tolerance_g is None else tolerance_g
+    tolerance = _require_decimal(effective_tolerance, "tolerance_g")
 
     rate: Decimal | None = None
     if gold_rate_per_g is not None:
@@ -263,6 +268,20 @@ def transition(current_status: JobStatus, action: str) -> JobStatus:
 
 
 @dataclass(frozen=True)
+class ReturnState:
+    """Immutable result of recording or resubmitting a gold return revision."""
+
+    status: JobStatus
+    return_revision: int
+    returned_ornament_g: Decimal
+    returned_scrap_g: Decimal
+    jeweller_approved_at: datetime | None = None
+    karigar_approved_at: datetime | None = None
+    settlement_hash: str | None = None
+    updated_at: datetime | None = None
+
+
+@dataclass(frozen=True)
 class ApprovalState:
     """Immutable result of recording a party's approval on a job order."""
 
@@ -271,6 +290,7 @@ class ApprovalState:
     karigar_approved_at: datetime | None = None
     both_approved: bool = False
     accepted_variance: bool = False
+    return_revision: int = 0
 
 
 def _read_state_attr(state: Mapping[str, Any] | Any, key: str) -> Any:
@@ -279,12 +299,53 @@ def _read_state_attr(state: Mapping[str, Any] | Any, key: str) -> Any:
     return getattr(state, key, None)
 
 
+def register_return(
+    job_state: Mapping[str, Any] | Any,
+    ornament_g: Decimal,
+    scrap_g: Decimal,
+    now: datetime,
+) -> ReturnState:
+    """Record or resubmit returned weights, bump return_revision, and invalidate prior approvals."""
+    if not isinstance(now, datetime):
+        raise TypeError("now must be a datetime instance.")
+    ornament = _require_decimal(ornament_g, "ornament_g")
+    scrap = _require_decimal(scrap_g, "scrap_g")
+
+    raw_status = _read_state_attr(job_state, "status")
+    current_status = raw_status if isinstance(raw_status, JobStatus) else JobStatus(raw_status)
+    raw_rev = _read_state_attr(job_state, "return_revision")
+    current_revision = 0 if raw_rev is None else int(raw_rev)
+
+    if current_status == JobStatus.IN_PROGRESS:
+        next_status = transition(current_status, "submit_return")
+    elif current_status == JobStatus.DISPUTE_FLAGGED:
+        next_status = transition(current_status, "re_weigh_submitted")
+    elif current_status in (JobStatus.RETURN_SUBMITTED, JobStatus.PENDING_SETTLEMENT_APPROVAL):
+        next_status = JobStatus.RETURN_SUBMITTED
+    else:
+        raise InvalidTransition(
+            f"Cannot record return from status {current_status.value!r}."
+        )
+
+    return ReturnState(
+        status=next_status,
+        return_revision=current_revision + 1,
+        returned_ornament_g=ornament,
+        returned_scrap_g=scrap,
+        jeweller_approved_at=None,
+        karigar_approved_at=None,
+        settlement_hash=None,
+        updated_at=now,
+    )
+
+
 def apply_approval(
     job_state: Mapping[str, Any] | Any,
     party: Literal["jeweller", "karigar"],
     now: datetime,
+    approving_revision: int | None = None,
 ) -> ApprovalState:
-    """Record a single party's approval timestamp; settle only once BOTH parties approve."""
+    """Record a single party's approval for the current return_revision; settle only when BOTH approve."""
     if party not in ("jeweller", "karigar"):
         raise InvalidTransition(f"Unsupported approval party: {party!r}")
     if not isinstance(now, datetime):
@@ -297,6 +358,16 @@ def apply_approval(
             f"Approvals are only allowed in PENDING_SETTLEMENT_APPROVAL or DISPUTE_FLAGGED, "
             f"not {current_status.value!r}."
         )
+
+    raw_rev = _read_state_attr(job_state, "return_revision")
+    current_revision = 0 if raw_rev is None else int(raw_rev)
+    if approving_revision is not None:
+        if isinstance(approving_revision, bool) or not isinstance(approving_revision, int):
+            raise StaleApprovalRevision(f"Invalid approving_revision: {approving_revision!r}.")
+        if approving_revision != current_revision:
+            raise StaleApprovalRevision(
+                f"Stale approval revision {approving_revision}; current return_revision is {current_revision}."
+            )
 
     jeweller_at = _read_state_attr(job_state, "jeweller_approved_at")
     karigar_at = _read_state_attr(job_state, "karigar_approved_at")
@@ -314,6 +385,7 @@ def apply_approval(
             karigar_approved_at=karigar_at,
             both_approved=False,
             accepted_variance=False,
+            return_revision=current_revision,
         )
 
     if current_status == JobStatus.PENDING_SETTLEMENT_APPROVAL:
@@ -329,6 +401,7 @@ def apply_approval(
         karigar_approved_at=karigar_at,
         both_approved=True,
         accepted_variance=accepted_variance,
+        return_revision=current_revision,
     )
 
 

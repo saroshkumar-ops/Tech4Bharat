@@ -89,6 +89,7 @@ Accepts `multipart/form-data` with field `file` (scale / handwritten chit image)
   "wastage_status": "GREEN",
   "wastage_note": "3.50% ghat is within the usual 3.00-4.00% for plain handcrafted work (1.899g vs usual 1.628-2.170g on 54.250g).",
   "wastage": {
+    "policy_version": "2026.12.1-indicative",
     "status": "GREEN",
     "direction": "WITHIN",
     "craft_type": "PLAIN_HANDCRAFTED",
@@ -106,6 +107,7 @@ Accepts `multipart/form-data` with field `file` (scale / handwritten chit image)
     "requires_acknowledgement": false,
     "message_key": "wastage.within_band",
     "params": {
+      "policy_version": "2026.12.1-indicative",
       "status": "GREEN",
       "direction": "WITHIN",
       "craft_type": "PLAIN_HANDCRAFTED",
@@ -133,6 +135,7 @@ Accepts `multipart/form-data` with field `file` (scale / handwritten chit image)
   "returned_ornament_g": null,
   "returned_scrap_g": null,
   "variance_g": null,
+  "return_revision": 0,
   "jeweller_approved_at": null,
   "karigar_approved_at": null,
   "settlement_hash": null,
@@ -144,6 +147,7 @@ Accepts `multipart/form-data` with field `file` (scale / handwritten chit image)
 **`wastage` Object Snippet (`RED` Guardrail Example — `12.00%` on `CASTING`, `54.250g`):**
 ```json
 {
+  "policy_version": "2026.12.1-indicative",
   "status": "RED",
   "direction": "ABOVE",
   "craft_type": "CASTING",
@@ -161,6 +165,7 @@ Accepts `multipart/form-data` with field `file` (scale / handwritten chit image)
   "requires_acknowledgement": true,
   "message_key": "wastage.above_band",
   "params": {
+    "policy_version": "2026.12.1-indicative",
     "status": "RED",
     "direction": "ABOVE",
     "craft_type": "CASTING",
@@ -222,9 +227,9 @@ Same schema as `JobOut`, with `"milestone": "CASTING"`.
 
 ### `POST /api/jobs/{id}/return`
 
-Checks `variance_g = issued_weight_g - (returned_ornament_g + returned_scrap_g + agreed_ghat_g)` against `±0.005g` (`5 mg`).
+Checks `variance_g = issued_weight_g - (returned_ornament_g + returned_scrap_g + agreed_ghat_g)` against `±0.005g` (`5 mg`). Recording or re-submitting a return increments `return_revision` (`0 -> 1`, `1 -> 2`, ...) and **invalidates any earlier `jeweller_approved_at` / `karigar_approved_at` / `settlement_hash`**.
 
-**Request (`ReturnRequest`, Balanced Example):**
+**Request (`ReturnRequest`, Clean-Balance Example):**
 ```json
 {
   "returned_ornament_g": "50.150",
@@ -232,7 +237,7 @@ Checks `variance_g = issued_weight_g - (returned_ornament_g + returned_scrap_g +
 }
 ```
 
-**Response `200 OK` (`SettlementResult`, Balanced):**
+**Response `200 OK` (`SettlementResult`, Balanced — `0.000g` Variance):**
 ```json
 {
   "issued_g": "54.250",
@@ -242,12 +247,26 @@ Checks `variance_g = issued_weight_g - (returned_ornament_g + returned_scrap_g +
   "variance_g": "0.000",
   "status": "BALANCED",
   "deficit_mg": 0,
-  "message": "Balanced with 0.000g variance (within +/-0.005g tolerance). Ready for dual-party approval."
+  "surplus_mg": 0,
+  "direction": "NONE",
+  "implied_actual_loss_g": "1.900",
+  "loss_pct_of_issued": "3.50",
+  "ghat_used_pct": "100.05",
+  "value_at_risk_inr": null,
+  "message": "Balanced: 0.000g variance (0 mg), within ±0.005g tolerance. Ready for dual-party approval."
 }
 ```
 
-**Response `200 OK` (`SettlementResult`, Dispute Flagged Example):**
-When `returned_ornament_g = "50.120"`, `returned_scrap_g = "2.200"`, `agreed_ghat_g = "1.899"`:
+**Request (`ReturnRequest`, 31 mg Dispute Example):**
+```json
+{
+  "returned_ornament_g": "50.120",
+  "returned_scrap_g": "2.200"
+}
+```
+
+**Response `200 OK` (`SettlementResult`, Dispute Flagged — `0.031g` Deficit):**
+When `issued_g = "54.250"`, `agreed_ghat_g = "1.899"`, `ornament_g = "50.120"`, `scrap_g = "2.200"`:
 ```json
 {
   "issued_g": "54.250",
@@ -257,7 +276,13 @@ When `returned_ornament_g = "50.120"`, `returned_scrap_g = "2.200"`, `agreed_gha
   "variance_g": "0.031",
   "status": "DISPUTE_FLAGGED",
   "deficit_mg": 31,
-  "message": "Deficit of 31 mg exceeds +/-5 mg tolerance. Dispute flagged for joint review."
+  "surplus_mg": 0,
+  "direction": "DEFICIT",
+  "implied_actual_loss_g": "1.930",
+  "loss_pct_of_issued": "3.56",
+  "ghat_used_pct": "101.63",
+  "value_at_risk_inr": null,
+  "message": "Dispute flagged: 0.031g unaccounted deficit (31 mg) exceeds ±0.005g tolerance."
 }
 ```
 
@@ -267,18 +292,21 @@ When `returned_ornament_g = "50.120"`, `returned_scrap_g = "2.200"`, `agreed_gha
 
 ### `POST /api/jobs/{id}/approve`
 
-Must be called once by `"jeweller"` and once by `"karigar"`. Only when both `jeweller_approved_at` and `karigar_approved_at` are set does the order transition to `"SETTLED"` and receive a `settlement_hash`.
+Must be called once by `"jeweller"` and once by `"karigar"` for the **current `return_revision`**.
+- `approving_revision`: must match `job.return_revision`. If a corrected return was submitted after a prior approval (`return_revision` incremented and prior approvals were cleared), approving an earlier revision fails with `StaleApprovalRevision` (`409 Conflict`).
+- Only when both `jeweller_approved_at` and `karigar_approved_at` exist for the latest `return_revision` does the order transition to `"SETTLED"` and receive a revision-bound `settlement_hash`.
 
 **Request (`ApprovalRequest`):**
 ```json
 {
-  "party": "karigar"
+  "party": "karigar",
+  "approving_revision": 1
 }
 ```
-(`party` must be `"jeweller"` or `"karigar"`.)
+(`party` must be `"jeweller"` or `"karigar"`; `approving_revision` is optional for legacy callers during Phase 1, recommended for all clients, and enforced when supplied.)
 
 **Response `200 OK` (`JobOut`):**
-Same schema as `JobOut`, with `jeweller_approved_at` / `karigar_approved_at` populated and `"status": "PENDING_SETTLEMENT_APPROVAL"` (after first party) or `"SETTLED"` (after both parties).
+Same schema as `JobOut`, with `return_revision`, `jeweller_approved_at` / `karigar_approved_at` populated, and `"status": "PENDING_SETTLEMENT_APPROVAL"` (after first party) or `"SETTLED"` (after both parties).
 
 ---
 
@@ -352,6 +380,7 @@ Provides full karigar account access and KariKosh credit-readiness metrics.
         "returned_ornament_g": null,
         "returned_scrap_g": null,
         "variance_g": null,
+        "return_revision": 0,
         "jeweller_approved_at": null,
         "karigar_approved_at": null,
         "settlement_hash": null,
