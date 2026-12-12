@@ -157,27 +157,62 @@ The Wastage (Ghat) Policy Engine (`app/agents/wastage_agent.py`, `POLICY_VERSION
 
 ---
 
+## Demo Authentication & Accounts (Task F)
+
+- **Auth model (honesty note):** `POST /api/auth/demo-login` exchanges `{role, id}` for an HMAC-SHA256 signed Bearer token (`AUTH_SECRET`, configurable TTL via `AUTH_TOKEN_TTL_S`). **This is demo-only role authentication** for hackathon walkthroughs—there are no passwords, OTPs, or external identity providers, and it must not be mistaken for production authentication.
+- **Production fail-fast:** If `ENV=production` and `AUTH_SECRET` is unset, startup refuses to boot (`RuntimeError`). In development, an ephemeral secret is generated per boot with a logged warning.
+- **Server-derived identity:** Every `/api/jobs*` and `/api/karigars*` route extracts `Actor(role, id)` from the `Authorization: Bearer` token via `get_actor`—never trusting a client-supplied `party` field.
+- **Cross-tenant scoping:** Cross-job or unrelated-karigar lookups return `404 Not Found` (preventing ID enumeration); wrong-role routes (`/issue`, `/return`, `GET /api/karigars`) return `403 Forbidden`.
+- **Seeded Demo Accounts:**
+  - Jeweller `1`: **Lakshmi Jewellers** (`{"role": "jeweller", "id": 1}`)
+  - Karigar `1`: **Ramesh** (`KN`, `{"role": "karigar", "id": 1}`)
+  - Karigar `2`: **Imran** (`HI`, `{"role": "karigar", "id": 2}`)
+  - Karigar `3`: **Venkat** (`TE`, `{"role": "karigar", "id": 3}`)
+
+---
+
+## Service Layer Functions (Future Agent Tool Backing)
+
+All business logic lives in HTTP-free modules (`app/services/job_service.py`, `app/services/karigar_service.py`) accepting `(db, actor, ...)`:
+
+| Function | Mode | Description |
+|---|---|---|
+| `get_job_snapshot(db, actor, job_id)` / `get_job_for_actor(...)` | **Read-Only** | Scoped single `JobOut` fetch (`get_job_snapshot` tool) |
+| `list_jobs_for_actor(db, actor, *, status=None, karigar_id=None)` | **Read-Only** | Scoped job listing |
+| `get_job_ledger(db, actor, job_id)` | **Read-Only** | Job events + live `verify_chain()` result |
+| `preview_reconciliation(db, actor, job_id, req, *, gold_rate_per_g=None)` | **Read-Only** | What-if `reconcile()` with zero DB mutations |
+| `list_karigars_for_actor(db, actor)` | **Read-Only** | Jeweller's karigar roster |
+| `get_karigar_profile(db, actor, karigar_id)` | **Read-Only** | Scoped karigar profile + visible jobs |
+| `get_karikosh_breakdown(db, actor, karigar_id)` | **Read-Only** | Live KariKosh component breakdown |
+| `get_karigar_ledger(db, actor, karigar_id)` | **Read-Only** | Scoped historical ledger events |
+| `extract_ocr_candidates_for_actor(*, actor, ...)` | **Stateless + Evidence File** | Validates upload, saves SHA-256 file, runs `extract_issue_candidates` (no DB writes) |
+| `issue_job(db, actor, req, *, now=None)` | **Mutating (Atomic)** | Wastage check (409 on unacked RED) + job create + `JOB_ISSUED` |
+| `confirm_job(db, actor, job_id, req, *, now=None)` | **Mutating (Atomic)** | Idempotent karigar co-sign -> `IN_PROGRESS` |
+| `advance_milestone(db, actor, job_id, req, *, now=None)` | **Mutating (Atomic)** | Forward-only milestone advancement while `IN_PROGRESS` |
+| `submit_return(db, actor, job_id, req, *, now=None, ...)` | **Mutating (Atomic)** | `register_return` + `reconcile` + `RETURN_SUBMITTED` (+ `DISPUTE_FLAGGED`) |
+| `approve_settlement(db, actor, job_id, req, *, now=None)` | **Mutating (Atomic)** | Server-derived party approval; dual approval settles, marks wage cleared, updates KariKosh once |
+
+---
+
 ## Endpoints Status
-
-### Implemented in Task A (Foundation)
-
-| Method | Path | Description | Status |
-|---|---|---|---|
-| `GET` | `/api/health` | Service health & live DB connectivity probe | **Implemented** |
-
-### Planned Contract Endpoints (Implemented in Tasks C & F)
 
 See [docs/API_CONTRACT.md](../docs/API_CONTRACT.md) for full request/response schemas and demo JSON payloads:
 
-| Method | Path | Implementing Task | Description |
+| Method | Path | Who May Call | Status |
 |---|---|---|---|
-| `POST` | `/api/jobs/ocr` | Task C | Extract scale weight, purity, ornament type via Gemini Vision |
-| `POST` | `/api/jobs/issue` | Task F | Policy check + voice contract + create `PENDING_KARIGAR_SIGN` job |
-| `POST` | `/api/jobs/{id}/confirm` | Task F | Karigar tap/voice co-sign -> `IN_PROGRESS` |
-| `POST` | `/api/jobs/{id}/milestone` | Task F | Update fabrication milestone (`CASTING` -> `READY`) |
-| `POST` | `/api/jobs/{id}/return` | Task F | Submit returned ornament + scrap and compute `Decimal` variance |
-| `POST` | `/api/jobs/{id}/approve` | Task F | Dual-party settlement approval (`jeweller` and `karigar`) |
-| `GET` | `/api/jobs` | Task F | List orders (filterable by `karigar_id`, `status`) |
-| `GET` | `/api/jobs/{id}` | Task F | Retrieve single order details |
-| `GET` | `/api/karigars/{id}` | Task F | Karigar profile & KariKosh trust passport |
-| `GET` | `/api/karigars/{id}/ledger` | Task F | Tamper-evident hash-chained ledger events for karigar |
+| `GET` | `/api/health` | Public | **Implemented** |
+| `POST` | `/api/auth/demo-login` | Public (demo selector) | **Implemented** |
+| `POST` | `/api/jobs/ocr` | Jeweller only | **Implemented** |
+| `POST` | `/api/jobs/issue` | Jeweller only | **Implemented** |
+| `POST` | `/api/jobs/{id}/confirm` | Job's Karigar only | **Implemented** |
+| `POST` | `/api/jobs/{id}/milestone` | Job's Karigar only | **Implemented** |
+| `POST` | `/api/jobs/{id}/return` | Job's Jeweller only | **Implemented** |
+| `POST` | `/api/jobs/{id}/reconcile-preview` | Job's Jeweller or Karigar (read-only) | **Implemented** |
+| `POST` | `/api/jobs/{id}/approve` | Job's Jeweller & Karigar | **Implemented** |
+| `GET` | `/api/jobs` | Authenticated actor (scoped) | **Implemented** |
+| `GET` | `/api/jobs/{id}` | Job's Jeweller or Karigar | **Implemented** |
+| `GET` | `/api/jobs/{id}/ledger` | Job's Jeweller or Karigar | **Implemented** |
+| `GET` | `/api/karigars` | Jeweller only (shared jobs) | **Implemented** |
+| `GET` | `/api/karigars/{id}` | Own Karigar or Jeweller with shared jobs | **Implemented** |
+| `GET` | `/api/karigars/{id}/karikosh` | Own Karigar or Jeweller with shared jobs | **Implemented** |
+| `GET` | `/api/karigars/{id}/ledger` | Own Karigar or Jeweller (scoped events) | **Implemented** |

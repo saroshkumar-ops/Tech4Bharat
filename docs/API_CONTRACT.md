@@ -7,14 +7,62 @@ This contract defines the exact request/response schemas and demo payloads for S
 1. **Decimal Strings (Zero-Drift):** All weights (`3 dp` grams), percentages (`2 dp`), money (`2 dp` INR), and confidence (`2 dp`) are serialized as **JSON strings** (e.g., `"54.250"`, `"3.50"`, `"1.899"`, `"4500.00"`). Requests must send strings (or exact integers) rather than floating-point numbers.
 2. **Ghat Rounding Rule:** `agreed_ghat_g` is computed as `(issued_weight_g * agreed_ghat_pct / 100)` quantized to `0.001` using `ROUND_HALF_EVEN`.
    - Demo job: `54.250 * 3.50 / 100 = 1.89875` -> **`"1.899"`**.
-3. **Dual-Party Settlement:** A job moves to `SETTLED` only after **both** `jeweller` and `karigar` submit `/approve` (and variance is within `±0.005g`).
-4. **Error Envelope:** All errors return:
+3. **Server-Derived Actor Identity (Demo Auth):** All `/api/jobs*` and `/api/karigars*` endpoints require `Authorization: Bearer <token>` obtained from `POST /api/auth/demo-login`. The server derives `party` (`"jeweller"` or `"karigar"`) exclusively from the verified token — never from client payload fields.
+   - *Honesty note:* This is demo-grade role authentication for hackathon judges (HMAC-SHA256 signed with `AUTH_SECRET`); it is **not** production security (no passwords, OTPs, or external identity provider).
+4. **Dual-Party Settlement:** A job moves to `SETTLED` only after **both** authenticated `jeweller` and `karigar` submit `/approve` for the current `return_revision`.
+5. **Cross-Tenant Scoping & Access Matrix:**
+   - Cross-job / unrelated-karigar reads & actions consistently return `404 Not Found` (never leaking whether a foreign ID exists).
+   - Wrong-role actions (e.g., a karigar calling `/issue`, `/return`, or `GET /api/karigars`) return `403 Forbidden`.
+6. **Error Envelope & Status Codes:** All errors return:
    ```json
    {
      "error": "validation_error",
      "detail": "..."
    }
    ```
+   | HTTP Status | `error` Code | Cause |
+   |---|---|---|
+   | `401 Unauthorized` | `unauthorized` | Missing, malformed, tampered, or expired Bearer token |
+   | `403 Forbidden` | `forbidden` | Wrong role for endpoint, or body `party` contradicts token |
+   | `404 Not Found` | `not_found` | Missing entity or cross-tenant job/karigar access |
+   | `409 Conflict` | `invalid_transition` / `stale_approval_revision` / `wastage_acknowledgement_required` / `milestone_regression` / `variance_acceptance_required` | Illegal state transition, stale revision, milestone regression, unacknowledged RED wastage (with full `WastageCheck` in `detail`) |
+   | `422 Unprocessable Entity` | `validation_error` | Negative/float weights, invalid/bad upload image, impossible returns (>5% over issued) |
+
+---
+
+## 0. Demo Authentication
+
+### `POST /api/auth/demo-login` *(Public)*
+
+Issues a signed Bearer token for an existing `jeweller` or `karigar` in the database.
+
+**Request (`DemoLoginRequest`):**
+```json
+{
+  "role": "jeweller",
+  "id": 1
+}
+```
+
+**Response `200 OK` (`DemoLoginResponse`):**
+```json
+{
+  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IlNTLURFTU8ifQ...",
+  "token_type": "bearer",
+  "role": "jeweller",
+  "id": 1,
+  "name": "Lakshmi Jewellers",
+  "expires_at": "2026-12-12T18:00:00Z",
+  "demo_only": true,
+  "notice": "Demo authentication only (no password/OTP). Not for production security."
+}
+```
+
+Seeded demo IDs:
+- Jeweller `1`: `"Lakshmi Jewellers"` (`{"role": "jeweller", "id": 1}`)
+- Karigar `1`: `"Ramesh"` (`KN`, `{"role": "karigar", "id": 1}`)
+- Karigar `2`: `"Imran"` (`HI`, `{"role": "karigar", "id": 2}`)
+- Karigar `3`: `"Venkat"` (`TE`, `{"role": "karigar", "id": 3}`)
 
 ---
 
@@ -35,26 +83,11 @@ This contract defines the exact request/response schemas and demo payloads for S
 
 ## 2. Vision OCR
 
-### `POST /api/jobs/ocr` *(Service in Task C; Route wired in Task F)*
+### `POST /api/jobs/ocr` *(Jeweller only)*
 
-Accepts `multipart/form-data` with field `file` (scale image, and optional `chit_file` when paired). Returns **unconfirmed candidate values** (`requires_human_confirmation: true`); model `confidence` is an uncalibrated hint, not calibrated accuracy.
+Accepts `multipart/form-data` with required `scale_image` (or legacy `file`) and optional `chit_image`. Validates magic bytes/size, stores SHA-256 content-addressed evidence files under `UPLOADS_DIR` (invalid images return `422`), and extracts **unconfirmed candidate values** (`requires_human_confirmation: true`). Provider timeouts/errors return **HTTP `200 OK`** with `status: "FAILED"` and typed `failure_code` so workflows degrade gracefully.
 
-**Response `200 OK` (`OcrResult` — backward-compatible single/combined candidate shape):**
-```json
-{
-  "weight_grams": "54.250",
-  "purity_karat": "22K",
-  "ornament_type": "Temple Bangles",
-  "notes": "Handwritten chit: Ramesh - urgent wedding batch",
-  "confidence": "0.85",
-  "suggested_craft_type": "PLAIN_HANDCRAFTED",
-  "requires_human_confirmation": true,
-  "prompt_version": "2026.12.1-vision"
-}
-```
-
-**Service Output (`IssueCandidates` from `extract_issue_candidates`):**
-When called with scale + optional chit (or on `PARTIAL` / `FAILED` extraction), `extract_issue_candidates()` returns full provenance, per-field `field_status` (`"CANDIDATE" | "MISSING" | "CONFLICT"`), typed `issues`, `ocr_result` (nullable on `FAILED`/`CONFLICT`), and `failure_code` (`"TIMEOUT" | "PROVIDER_ERROR" | "MALFORMED_OUTPUT" | "INVALID_IMAGE" | "UNSUPPORTED_MIME" | "IMAGE_TOO_LARGE"`):
+**Response `200 OK` (`IssueCandidates`):**
 ```json
 {
   "status": "PARTIAL",
@@ -95,12 +128,13 @@ When called with scale + optional chit (or on `PARTIAL` / `FAILED` extraction), 
 
 ## 3. Issue Gold Job Order
 
-### `POST /api/jobs/issue`
+### `POST /api/jobs/issue` *(Jeweller only)*
+
+If `check_wastage()` evaluates to `RED` and `wastage_acknowledged` is `false`, returns **`409 Conflict`** with `error: "wastage_acknowledgement_required"` and the full `WastageCheck` object in `detail` (advisory guardrail; succeeds once acknowledged). `voice_script` and `voice_audio_url` remain `null` placeholders until Task E integration.
 
 **Request (`IssueJobRequest`):**
 ```json
 {
-  "jeweller_id": 1,
   "karigar_id": 1,
   "ornament_type": "Temple Bangles",
   "craft_type": "PLAIN_HANDCRAFTED",
@@ -109,13 +143,14 @@ When called with scale + optional chit (or on `PARTIAL` / `FAILED` extraction), 
   "agreed_ghat_pct": "3.50",
   "piece_rate_wage": "4500.00",
   "due_date": "2026-12-15T18:00:00Z",
-  "scale_photo_path": "/uploads/scale_54250.jpg",
+  "scale_evidence_digest": null,
+  "chit_evidence_digest": null,
   "notes": "Wedding set pair",
   "wastage_acknowledged": false
 }
 ```
 
-**Response `201 Created` (`JobOut`, GREEN Wastage Example):**
+**Response `200 OK` (`JobOut`, GREEN Wastage Example):**
 ```json
 {
   "id": "11111111-1111-4111-8111-111111111101",
@@ -171,8 +206,9 @@ When called with scale + optional chit (or on `PARTIAL` / `FAILED` extraction), 
   "milestone": "ISSUED",
   "issue_hash": "a3f9c2e1b4d8f07192837465a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
   "scale_photo_path": "/uploads/scale_54250.jpg",
-  "voice_audio_path": "/audio/11111111-1111-4111-8111-111111111101_kn.mp3",
-  "voice_script": "Lakshmi Jewellers has issued 54.250g of 22K gold for Temple Bangles with 3.50% agreed ghat (1.899g). Please confirm to begin work.",
+  "voice_audio_path": null,
+  "voice_audio_url": null,
+  "voice_script": null,
   "returned_ornament_g": null,
   "returned_scrap_g": null,
   "variance_g": null,
@@ -180,6 +216,8 @@ When called with scale + optional chit (or on `PARTIAL` / `FAILED` extraction), 
   "jeweller_approved_at": null,
   "karigar_approved_at": null,
   "settlement_hash": null,
+  "wage_cleared_at": null,
+  "wage_clearance_note": null,
   "created_at": "2026-12-11T11:11:00Z",
   "updated_at": "2026-12-11T11:11:00Z"
 }
@@ -266,9 +304,9 @@ Same schema as `JobOut`, with `"milestone": "CASTING"`.
 
 ## 6. Return Gold & Zero-Drift Reconciliation
 
-### `POST /api/jobs/{id}/return`
+### `POST /api/jobs/{id}/return` *(Jeweller only)*
 
-Checks `variance_g = issued_weight_g - (returned_ornament_g + returned_scrap_g + agreed_ghat_g)` against `±0.005g` (`5 mg`). Recording or re-submitting a return increments `return_revision` (`0 -> 1`, `1 -> 2`, ...) and **invalidates any earlier `jeweller_approved_at` / `karigar_approved_at` / `settlement_hash`**.
+Allowed from `IN_PROGRESS` or `DISPUTE_FLAGGED` (re-weigh). Checks `variance_g = issued_weight_g - (returned_ornament_g + returned_scrap_g + agreed_ghat_g)` against `±0.005g` (`5 mg`). Recording or re-submitting a return increments `return_revision` (`0 -> 1`, `1 -> 2`, ...) and **invalidates any earlier `jeweller_approved_at` / `karigar_approved_at` / `settlement_hash`**. Returns `{settlement, job}`.
 
 **Request (`ReturnRequest`, Clean-Balance Example):**
 ```json
@@ -278,23 +316,26 @@ Checks `variance_g = issued_weight_g - (returned_ornament_g + returned_scrap_g +
 }
 ```
 
-**Response `200 OK` (`SettlementResult`, Balanced — `0.000g` Variance):**
+**Response `200 OK` (`ReturnWithJobOut`, Balanced — `0.000g` Variance):**
 ```json
 {
-  "issued_g": "54.250",
-  "ornament_g": "50.150",
-  "scrap_g": "2.201",
-  "agreed_ghat_g": "1.899",
-  "variance_g": "0.000",
-  "status": "BALANCED",
-  "deficit_mg": 0,
-  "surplus_mg": 0,
-  "direction": "NONE",
-  "implied_actual_loss_g": "1.900",
-  "loss_pct_of_issued": "3.50",
-  "ghat_used_pct": "100.05",
-  "value_at_risk_inr": null,
-  "message": "Balanced: 0.000g variance (0 mg), within ±0.005g tolerance. Ready for dual-party approval."
+  "settlement": {
+    "issued_g": "54.250",
+    "ornament_g": "50.150",
+    "scrap_g": "2.201",
+    "agreed_ghat_g": "1.899",
+    "variance_g": "0.000",
+    "status": "BALANCED",
+    "deficit_mg": 0,
+    "surplus_mg": 0,
+    "direction": "NONE",
+    "implied_actual_loss_g": "1.899",
+    "loss_pct_of_issued": "3.50",
+    "ghat_used_pct": "100.00",
+    "value_at_risk_inr": null,
+    "message": "Balanced: 0.000g variance (0 mg), within ±0.005g tolerance. Ready for dual-party approval."
+  },
+  "job": { "...JobOut with status=PENDING_SETTLEMENT_APPROVAL, return_revision=1..." }
 }
 ```
 
@@ -306,45 +347,65 @@ Checks `variance_g = issued_weight_g - (returned_ornament_g + returned_scrap_g +
 }
 ```
 
-**Response `200 OK` (`SettlementResult`, Dispute Flagged — `0.031g` Deficit):**
+**Response `200 OK` (`ReturnWithJobOut`, Dispute Flagged — `0.031g` Deficit):**
 When `issued_g = "54.250"`, `agreed_ghat_g = "1.899"`, `ornament_g = "50.120"`, `scrap_g = "2.200"`:
 ```json
 {
-  "issued_g": "54.250",
-  "ornament_g": "50.120",
-  "scrap_g": "2.200",
-  "agreed_ghat_g": "1.899",
-  "variance_g": "0.031",
-  "status": "DISPUTE_FLAGGED",
-  "deficit_mg": 31,
-  "surplus_mg": 0,
-  "direction": "DEFICIT",
-  "implied_actual_loss_g": "1.930",
-  "loss_pct_of_issued": "3.56",
-  "ghat_used_pct": "101.63",
-  "value_at_risk_inr": null,
-  "message": "Dispute flagged: 0.031g unaccounted deficit (31 mg) exceeds ±0.005g tolerance."
+  "settlement": {
+    "issued_g": "54.250",
+    "ornament_g": "50.120",
+    "scrap_g": "2.200",
+    "agreed_ghat_g": "1.899",
+    "variance_g": "0.031",
+    "status": "DISPUTE_FLAGGED",
+    "deficit_mg": 31,
+    "surplus_mg": 0,
+    "direction": "DEFICIT",
+    "implied_actual_loss_g": "1.930",
+    "loss_pct_of_issued": "3.56",
+    "ghat_used_pct": "101.63",
+    "value_at_risk_inr": null,
+    "message": "Dispute flagged: 0.031g unaccounted deficit (31 mg) exceeds ±0.005g tolerance."
+  },
+  "job": { "...JobOut with status=DISPUTE_FLAGGED, return_revision=1..." }
 }
 ```
 
 ---
 
+### `POST /api/jobs/{id}/reconcile-preview` *(Either party of job — Read-Only)*
+
+Pure hypothetical reconciliation against contracted `issued_weight_g` and `agreed_ghat_g`. Mutates zero database rows or ledger events.
+
+**Request (`ReconcilePreviewRequest`):**
+```json
+{
+  "ornament_g": "50.150",
+  "scrap_g": "2.201"
+}
+```
+
+**Response `200 OK` (`SettlementResult`):** Same shape as `settlement` above.
+
+---
+
 ## 7. Dual-Party Settlement Approval
 
-### `POST /api/jobs/{id}/approve`
+### `POST /api/jobs/{id}/approve` *(Jeweller & Karigar of job)*
 
-Must be called once by `"jeweller"` and once by `"karigar"` for the **current `return_revision`**.
-- `approving_revision`: must match `job.return_revision`. If a corrected return was submitted after a prior approval (`return_revision` incremented and prior approvals were cleared), approving an earlier revision fails with `StaleApprovalRevision` (`409 Conflict`).
-- Only when both `jeweller_approved_at` and `karigar_approved_at` exist for the latest `return_revision` does the order transition to `"SETTLED"` and receive a revision-bound `settlement_hash`.
+Must be called once by authenticated `"jeweller"` and once by authenticated `"karigar"` for the **current `return_revision`**.
+- **Actor-derived party:** `party` is derived strictly from the server-verified Bearer token. `party` in the request body is optional/deprecated and rejected (`403`) if it contradicts the token.
+- `approving_revision`: must match `job.return_revision`. Approving a prior revision returns `409 Conflict` (`stale_approval_revision`).
+- `accept_variance`: required (`true`) when approving from `DISPUTE_FLAGGED` (both parties knowingly accept the variance); defaults to `false`.
+- **Dual settlement completion:** Once both parties approve the latest revision, status becomes `SETTLED`, `settlement_hash` binds to both timestamps + `return_revision` + chain tip, `wage_cleared_at` marks the piece-rate wage as cleared in the demo ledger (no payment integration), and the karigar's `KariKosh` score updates exactly once. Repeat calls by the same party or after `SETTLED` are idempotent no-ops.
 
 **Request (`ApprovalRequest`):**
 ```json
 {
-  "party": "karigar",
-  "approving_revision": 1
+  "approving_revision": 1,
+  "accept_variance": false
 }
 ```
-(`party` must be `"jeweller"` or `"karigar"`; `approving_revision` is optional for legacy callers during Phase 1, recommended for all clients, and enforced when supplied.)
 
 **Response `200 OK` (`JobOut`):**
 Same schema as `JobOut`, with `return_revision`, `jeweller_approved_at` / `karigar_approved_at` populated, and `"status": "PENDING_SETTLEMENT_APPROVAL"` (after first party) or `"SETTLED"` (after both parties).
@@ -362,18 +423,26 @@ Optional query parameters:
 **Response `200 OK` (`list[JobOut]`):**
 Array of `JobOut` objects ordered by `created_at DESC`.
 
-### `GET /api/jobs/{id}`
+### `GET /api/jobs/{id}/ledger` *(Either party of job)*
 
-**Response `200 OK` (`JobOut`):**
-Single `JobOut` object.
+**Response `200 OK` (`JobLedgerOut`):**
+Returns `job_id`, chronologically ordered `events`, and live SHA-256 `chain_verification` (`{valid, length, first_broken_index, reason}`).
 
 ---
 
-## 9. Karigar Profile & KariKosh Trust Passport
+## 9. Karigar Profile, KariKosh Trust Passport & Scoped Directory
 
-### `GET /api/karigars/{id}`
+### `GET /api/karigars` *(Jeweller only; `403` for karigar)*
 
-Provides full karigar account access and KariKosh credit-readiness metrics.
+Lists only karigars with whom the authenticated jeweller shares at least one job order.
+
+### `GET /api/karigars/{id}` *(Own karigar or jeweller with shared jobs)*
+
+Provides karigar account access, KariKosh trust score, and strictly actor-scoped job history (`karigar`, `kari_kosh`, `jobs` — never leaking other jewellers' jobs).
+
+### `GET /api/karigars/{id}/karikosh` *(Own karigar or jeweller with shared jobs)*
+
+Returns `KariKoshOut` with per-component breakdown (`clean_settlements_pts`, `on_time_pts`, `volume_consistency_pts`, `dispute_penalty_pts`, `explanation`, `loan_readiness`, `recent_jobs`).
 
 **Response `200 OK`:**
 ```json

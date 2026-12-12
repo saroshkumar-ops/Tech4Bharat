@@ -215,6 +215,7 @@ class JobOrder(Base):
     jeweller_approved_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     karigar_approved_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     settlement_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    wage_cleared_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime(),
@@ -352,6 +353,10 @@ def init_db(target_engine: Engine | None = None) -> None:
             if "return_revision" not in cols:
                 conn.execute(
                     text("ALTER TABLE job_orders ADD COLUMN return_revision INTEGER NOT NULL DEFAULT 0")
+                )
+            if "wage_cleared_at" not in cols:
+                conn.execute(
+                    text("ALTER TABLE job_orders ADD COLUMN wage_cleared_at DATETIME")
                 )
             conn.execute(text(_SQLITE_IMMUTABLE_UPDATE_TRIGGER.statement))
             conn.execute(text(_SQLITE_IMMUTABLE_DELETE_TRIGGER.statement))
