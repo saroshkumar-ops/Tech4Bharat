@@ -15,7 +15,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.agents.vision_agent import FakeVisionProvider, VisionTimeoutError
-from app.api.dependencies import get_clock, get_uploads_dir, get_vision_provider
+from app.agents.voice_agent import VoiceAgent
+from app.api.dependencies import get_clock, get_uploads_dir, get_vision_provider, get_voice_agent
 from app.core.auth import Actor, create_demo_token, ensure_auth_configured, reset_ephemeral_auth_secret
 from app.core.config import settings
 from app.db.database import Jeweller, JobOrder, LedgerEvent, build_engine, get_db, init_db
@@ -791,4 +792,146 @@ def test_decimal_strings_everywhere_and_cors_authorization_preflight(api_env: di
     )
     assert preview_resp.status_code == 200
     _assert_no_floats_in_numeric_fields(preview_resp.json(), "preview")
+
+
+class _FakeSynthesizer:
+    """Offline TTS synthesizer writing deterministic bytes without network access."""
+
+    def __init__(self, *, fail: bool = False) -> None:
+        self.fail = fail
+        self.calls: int = 0
+
+    async def synthesize(self, text: str, voice: str, dest: Path) -> None:
+        self.calls += 1
+        if self.fail:
+            raise RuntimeError("TTS offline failure")
+        dest.write_bytes(b"ID3-FAKE-MP3-" + voice.encode("ascii"))
+
+
+def test_voice_endpoint_and_static_media_mount(api_env: dict[str, Any]) -> None:
+    """GET /api/jobs/{id}/voice returns vernacular script + /media/voice/*.mp3 and degrades gracefully."""
+    client: TestClient = api_env["client"]
+    k1_headers = _login_headers(client, "karigar", 1)
+    k2_headers = _login_headers(client, "karigar", 2)
+    job_id = "11111111-1111-4111-8111-111111111101"
+
+    synth = _FakeSynthesizer()
+    media_root = settings.media_dir
+    created_files: list[Path] = []
+    app.dependency_overrides[get_voice_agent] = lambda: VoiceAgent(media_dir=media_root, synthesizer=synth)
+
+    try:
+        # 1. Default lang falls back to karigar's preferred_language (KN)
+        resp_kn = client.get(f"/api/jobs/{job_id}/voice", headers=k1_headers)
+        assert resp_kn.status_code == 200, resp_kn.text
+        kn_body = resp_kn.json()
+        assert kn_body["language"] == "kn"
+        assert kn_body["engine"] == "EDGE_TTS"
+        assert kn_body["audio_url"].startswith("/media/voice/")
+        assert kn_body["audio_url"].endswith(".mp3")
+        assert kn_body["script"]
+
+        rel_name = Path(kn_body["audio_url"]).name
+        created_files.append(media_root / "voice" / rel_name)
+
+        # 2. Static /media mount serves the generated MP3 bytes directly
+        media_resp = client.get(kn_body["audio_url"])
+        assert media_resp.status_code == 200
+        assert media_resp.content.startswith(b"ID3-FAKE-MP3-kn-IN-SapnaNeural")
+
+        # 3. Explicit hi & te queries work cleanly
+        for lang_code in ("hi", "te"):
+            r = client.get(f"/api/jobs/{job_id}/voice?lang={lang_code}", headers=k1_headers)
+            assert r.status_code == 200
+            assert r.json()["language"] == lang_code
+            created_files.append(media_root / "voice" / Path(r.json()["audio_url"]).name)
+
+        # 4. Invalid lang -> 422; cross-tenant karigar -> 404; missing auth -> 401
+        assert client.get(f"/api/jobs/{job_id}/voice?lang=fr", headers=k1_headers).status_code == 422
+        assert client.get(f"/api/jobs/{job_id}/voice?lang=kn", headers=k2_headers).status_code == 404
+        assert client.get(f"/api/jobs/{job_id}/voice?lang=kn").status_code == 401
+
+        # 5. TTS failure degrades gracefully to BROWSER_TTS with audio_url=None
+        failing_agent = VoiceAgent(media_dir=api_env["uploads_dir"] / "failing_media", synthesizer=_FakeSynthesizer(fail=True))
+        app.dependency_overrides[get_voice_agent] = lambda: failing_agent
+        degraded = client.get(f"/api/jobs/{job_id}/voice?lang=kn", headers=k1_headers)
+        assert degraded.status_code == 200
+        assert degraded.json()["engine"] == "BROWSER_TTS"
+        assert degraded.json()["audio_url"] is None
+        assert degraded.json()["script"]
+    finally:
+        app.dependency_overrides.pop(get_voice_agent, None)
+        for path in created_files:
+            if path.exists():
+                path.unlink()
+
+
+def test_live_wastage_check_endpoint(api_env: dict[str, Any]) -> None:
+    """POST /api/wastage/check evaluates policy cleanly for frontend & direct callers."""
+    client: TestClient = api_env["client"]
+
+    # Frontend shape (`wastage_pct`, no auth header required) -> GREEN demo case
+    green = client.post(
+        "/api/wastage/check",
+        json={
+            "craft_type": "PLAIN_HANDCRAFTED",
+            "wastage_pct": "3.50",
+            "issued_weight_g": "54.250",
+        },
+    )
+    assert green.status_code == 200, green.text
+    green_body = green.json()
+    assert green_body["status"] == "GREEN"
+    assert green_body["allowed_ghat_g"] == "1.899"
+    assert green_body["agreed_ghat_g"] == "1.899"
+    assert green_body["party_at_risk"] == "NONE"
+    _assert_no_floats_in_numeric_fields(green_body, "wastage_green")
+
+    # Guardrail RED case (`ghat_pct` accepted too)
+    red = client.post(
+        "/api/wastage/check",
+        json={
+            "craft_type": "CASTING",
+            "ghat_pct": "12.00",
+            "issued_weight_g": "54.250",
+            "gold_rate_per_g": "8000.00",
+        },
+    )
+    assert red.status_code == 200
+    red_body = red.json()
+    assert red_body["status"] == "RED"
+    assert red_body["party_at_risk"] == "JEWELLER"
+    assert red_body["requires_acknowledgement"] is True
+    assert red_body["excess_value_inr"] == "41232.00"
+
+    # Zero ghat -> RED protecting KARIGAR
+    zero = client.post(
+        "/api/wastage/check",
+        json={
+            "craft_type": "PLAIN_HANDCRAFTED",
+            "wastage_pct": "0.00",
+            "issued_weight_g": "54.250",
+        },
+    )
+    assert zero.status_code == 200
+    assert zero.json()["status"] == "RED"
+    assert zero.json()["party_at_risk"] == "KARIGAR"
+
+    # Missing percentage or float input -> 422
+    assert (
+        client.post(
+            "/api/wastage/check",
+            json={"craft_type": "CASTING", "issued_weight_g": "54.250"},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/wastage/check",
+            content='{"craft_type":"CASTING","wastage_pct":3.5,"issued_weight_g":"54.250"}',
+            headers={"Content-Type": "application/json"},
+        ).status_code
+        == 422
+    )
+
 

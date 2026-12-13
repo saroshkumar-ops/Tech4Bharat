@@ -9,11 +9,13 @@ from fastapi import APIRouter, Depends, File, Query, UploadFile
 from sqlalchemy.orm import Session
 
 from app.agents.vision_agent import VisionProvider
+from app.agents.voice_agent import VoiceAgent
 from app.api.dependencies import (
     get_actor,
     get_clock,
     get_uploads_dir,
     get_vision_provider,
+    get_voice_agent,
 )
 from app.core.auth import Actor
 from app.db.database import get_db
@@ -30,6 +32,7 @@ from app.models.schemas import (
     ReturnRequest,
     ReturnWithJobOut,
     SettlementResult,
+    VoiceContractOut,
 )
 from app.services.errors import AuthzError, DomainValidationError
 from app.services.job_service import (
@@ -39,6 +42,7 @@ from app.services.job_service import (
     extract_ocr_candidates_for_actor,
     get_job_for_actor,
     get_job_ledger,
+    get_job_voice_contract,
     issue_job,
     list_jobs_for_actor,
     preview_reconciliation,
@@ -180,3 +184,21 @@ def get_job_ledger_endpoint(
 ) -> JobLedgerOut:
     """Fetch scoped hash-chained ledger events for a job plus chain verification."""
     return get_job_ledger(db, actor, job_id)
+
+
+@router.get("/{job_id}/voice", response_model=VoiceContractOut)
+async def get_job_voice_endpoint(
+    job_id: str,
+    lang: str | None = Query(default=None, description="kn | hi | te"),
+    actor: Actor = Depends(get_actor),
+    db: Session = Depends(get_db),
+    voice_agent: VoiceAgent = Depends(get_voice_agent),
+) -> VoiceContractOut:
+    """Return deterministic vernacular contract script and cached neural TTS audio URL."""
+    return await get_job_voice_contract(
+        db,
+        actor,
+        job_id,
+        lang=lang,
+        voice_agent=voice_agent,
+    )

@@ -428,6 +428,41 @@ Array of `JobOut` objects ordered by `created_at DESC`.
 **Response `200 OK` (`JobLedgerOut`):**
 Returns `job_id`, chronologically ordered `events`, and live SHA-256 `chain_verification` (`{valid, length, first_broken_index, reason}`).
 
+### `GET /api/jobs/{id}/voice?lang=kn|hi|te` *(Either party of job)*
+
+Generates a deterministic vernacular contract script and cached neural TTS audio file served under `/media/voice/<digest>.mp3`. If `lang` is omitted, defaults to the assigned karigar's `preferred_language`. On TTS synthesis failure, degrades gracefully to `engine: "BROWSER_TTS"` and `audio_url: null`.
+
+**Response `200 OK` (`VoiceContractOut`):**
+```json
+{
+  "language": "kn",
+  "script": "...",
+  "audio_url": "/media/voice/9f8e7d6c5b4a3210.mp3",
+  "engine": "EDGE_TTS",
+  "script_sha256": "9f8e7d6c5b4a3210..."
+}
+```
+
+---
+
+## 8b. Live Advisory Wastage Check
+
+### `POST /api/wastage/check` *(Public, Read-Only)*
+
+Stateless guardrail endpoint used by the Jeweller Counter before issuing a job. Accepts either `wastage_pct` (frontend) or `ghat_pct`.
+
+**Request (`WastageCheckRequest`):**
+```json
+{
+  "craft_type": "PLAIN_HANDCRAFTED",
+  "wastage_pct": "3.50",
+  "issued_weight_g": "54.250"
+}
+```
+
+**Response `200 OK` (`WastageCheck`):**
+Returns `WastageCheck` with both `allowed_ghat_g` and `agreed_ghat_g` (`"1.899"`), `status` (`GREEN` | `AMBER` | `RED`), `party_at_risk`, `requires_acknowledgement`, `message`, `message_key`, and `params`.
+
 ---
 
 ## 9. Karigar Profile, KariKosh Trust Passport & Scoped Directory

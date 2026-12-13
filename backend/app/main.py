@@ -11,12 +11,14 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.routes_auth import router as auth_router
 from app.api.routes_jobs import router as jobs_router
 from app.api.routes_karigars import router as karigars_router
+from app.api.routes_wastage import router as wastage_router
 from app.core.auth import ensure_auth_configured
 from app.core.config import settings
 from app.db.database import SessionLocal, init_db
@@ -129,3 +131,7 @@ def health_check() -> HealthResponse:
 app.include_router(auth_router)
 app.include_router(jobs_router)
 app.include_router(karigars_router)
+app.include_router(wastage_router)
+
+settings.media_dir.mkdir(parents=True, exist_ok=True)
+app.mount("/media", StaticFiles(directory=settings.media_dir), name="media")

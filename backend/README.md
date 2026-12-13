@@ -212,6 +212,9 @@ See [docs/API_CONTRACT.md](../docs/API_CONTRACT.md) for full request/response sc
 | `GET` | `/api/jobs` | Authenticated actor (scoped) | **Implemented** |
 | `GET` | `/api/jobs/{id}` | Job's Jeweller or Karigar | **Implemented** |
 | `GET` | `/api/jobs/{id}/ledger` | Job's Jeweller or Karigar | **Implemented** |
+| `GET` | `/api/jobs/{id}/voice` | Job's Jeweller or Karigar | **Implemented** |
+| `POST` | `/api/wastage/check` | Public (stateless read-only) | **Implemented** |
+| `GET` | `/media/...` | Public static mount (`MEDIA_DIR`) | **Implemented** |
 | `GET` | `/api/karigars` | Jeweller only (shared jobs) | **Implemented** |
 | `GET` | `/api/karigars/{id}` | Own Karigar or Jeweller with shared jobs | **Implemented** |
 | `GET` | `/api/karigars/{id}/karikosh` | Own Karigar or Jeweller with shared jobs | **Implemented** |

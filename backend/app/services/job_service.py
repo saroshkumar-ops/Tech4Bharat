@@ -33,8 +33,10 @@ from app.agents.vision_agent import (
     extract_issue_candidates,
     save_evidence_file,
 )
+from app.agents.voice_agent import ContractTerms, VoiceAgent, normalize_language
 from app.agents.wastage_agent import WastageInputError, check_wastage
 from app.core.auth import Actor
+from app.core.config import settings
 from app.core.security import (
     compute_issue_hash,
     compute_settlement_hash,
@@ -63,7 +65,9 @@ from app.models.schemas import (
     ReturnRequest,
     ReturnWithJobOut,
     SettlementResult,
+    VoiceContractOut,
     WastageCheck,
+    WastageCheckRequest,
     WastageStatus,
 )
 from app.services.errors import (
@@ -281,6 +285,62 @@ def preview_reconciliation(
         )
     except SettlementInputError as exc:
         raise DomainValidationError(str(exc)) from exc
+
+
+def evaluate_wastage_policy(req: WastageCheckRequest) -> WastageCheck:
+    """Read-only stateless wastage policy evaluation for live UI guardrails."""
+    try:
+        return check_wastage(
+            req.craft_type,
+            req.resolved_ghat_pct,
+            req.issued_weight_g,
+            gold_rate_per_g=req.gold_rate_per_g,
+            purity_karat=req.purity_karat,
+        )
+    except WastageInputError as exc:
+        raise DomainValidationError(str(exc)) from exc
+
+
+async def get_job_voice_contract(
+    db: Session,
+    actor: Actor,
+    job_id: str,
+    *,
+    lang: str | None = None,
+    voice_agent: VoiceAgent | None = None,
+) -> VoiceContractOut:
+    """Read-only: build deterministic vernacular script and optional cached TTS audio URL."""
+    job = _get_scoped_job_orm(db, actor, job_id)
+    jeweller = db.get(Jeweller, job.jeweller_id)
+    karigar = db.get(Karigar, job.karigar_id)
+
+    raw_lang = lang if lang is not None and lang.strip() else (
+        karigar.preferred_language.value if karigar is not None else "kn"
+    )
+    try:
+        resolved_lang = normalize_language(raw_lang)
+    except ValueError as exc:
+        raise DomainValidationError(
+            f"Unsupported voice language {raw_lang!r}; expected one of kn, hi, te."
+        ) from exc
+
+    terms = ContractTerms(
+        issued_weight_g=job.issued_weight_g,
+        purity_karat=job.purity_karat,
+        wastage_pct=job.agreed_ghat_pct,
+        agreed_ghat_g=job.agreed_ghat_g,
+        ornament_type=job.ornament_type,
+        jeweller_name=jeweller.name if jeweller is not None else "Jeweller",
+    )
+    agent = voice_agent if voice_agent is not None else VoiceAgent(media_dir=settings.media_dir)
+    contract = await agent.contract_for(terms, resolved_lang)
+    return VoiceContractOut(
+        language=contract.language.value,  # type: ignore[arg-type]
+        script=contract.script,
+        audio_url=contract.audio_url,
+        engine=contract.engine.value,  # type: ignore[arg-type]
+        script_sha256=contract.script_sha256,
+    )
 
 
 # ---------------------------------------------------------------------------

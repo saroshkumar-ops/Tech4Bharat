@@ -9,7 +9,9 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.agents.vision_agent import GeminiVisionProvider, VisionProvider
+from app.agents.voice_agent import VoiceAgent
 from app.core.auth import Actor, AuthError, verify_demo_token
+from app.core.config import settings
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -27,6 +29,11 @@ def get_vision_provider() -> VisionProvider:
 def get_uploads_dir() -> str | None:
     """Dependency returning evidence upload directory override (None uses settings.UPLOADS_DIR)."""
     return None
+
+
+def get_voice_agent() -> VoiceAgent:
+    """Dependency returning the VoiceAgent configured with settings.media_dir."""
+    return VoiceAgent(media_dir=settings.media_dir)
 
 
 def get_actor(
