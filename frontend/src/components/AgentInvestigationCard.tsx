@@ -87,9 +87,21 @@ export function AgentInvestigationCard({
             aria-hidden="true"
           />
           <h4 className="font-bold">Assurance Agent Investigation</h4>
-          {latest?.is_mock_simulation && (
+          {latest && (latest.execution_mode === "mock_simulation" || latest.is_mock_simulation) && (
             <span className="rounded border border-saffron-700/30 bg-saffron-100 px-1.5 py-0.5 text-[10px] font-semibold text-saffron-700">
               Mock Simulation
+            </span>
+          )}
+          {latest &&
+            !latest.is_mock_simulation &&
+            latest.execution_mode === "deterministic_fallback" && (
+              <span className="rounded border border-saffron-700/30 bg-saffron-100 px-1.5 py-0.5 text-[10px] font-semibold text-saffron-700">
+                Deterministic Fallback{latest.model_id ? ` · ${latest.model_id}` : ""}
+              </span>
+            )}
+          {latest && !latest.is_mock_simulation && latest.execution_mode === "gemini" && (
+            <span className="rounded border border-verdigris-700/25 bg-verdigris-100 px-1.5 py-0.5 text-[10px] font-semibold text-verdigris-700">
+              Gemini AI{latest.model_id ? ` · ${latest.model_id}` : ""}
             </span>
           )}
         </div>
@@ -104,7 +116,10 @@ export function AgentInvestigationCard({
               {STATUS_BADGE[latest.status].label}
             </span>
           )}
-          {(!latest || latest.status === "STALE") && (
+          {(!latest ||
+            latest.status === "STALE" ||
+            latest.status === "FAILED" ||
+            latest.status === "MANUAL_REVIEW") && (
             <Button
               size="md"
               variant={dark ? "secondary" : "primary"}
@@ -112,7 +127,11 @@ export function AgentInvestigationCard({
               onClick={() => void startInvestigation()}
               icon={<RefreshCw className="h-3.5 w-3.5" />}
             >
-              {latest?.status === "STALE" ? "Re-run Investigation" : "Investigate Discrepancy"}
+              {latest?.status === "STALE"
+                ? "Re-run Investigation"
+                : latest?.status === "FAILED" || latest?.status === "MANUAL_REVIEW"
+                  ? "Retry Investigation"
+                  : "Investigate Discrepancy"}
             </Button>
           )}
         </div>

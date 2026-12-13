@@ -40,6 +40,7 @@ export function OrderTracker({
   const [expandedReturnId, setExpandedReturnId] = useState<string | null>(null);
   const [latestResults, setLatestResults] = useState<Record<string, SettlementResult>>({});
   const [approvingId, setApprovingId] = useState<string | null>(null);
+  const [acceptVarianceByJob, setAcceptVarianceByJob] = useState<Record<string, boolean>>({});
   const [actionError, setActionError] = useState<string | null>(null);
 
   const sortedJobs = useMemo(() => {
@@ -60,11 +61,15 @@ export function OrderTracker({
     return map;
   }, [jobs]);
 
-  const handleJewellerApprove = async (jobId: string, returnRevision?: number) => {
+  const handleJewellerApprove = async (
+    jobId: string,
+    returnRevision?: number,
+    acceptVariance = false,
+  ) => {
     setApprovingId(jobId);
     setActionError(null);
     try {
-      await api.approveSettlement(jobId, "jeweller", returnRevision);
+      await api.approveSettlement(jobId, "jeweller", returnRevision ?? 1, acceptVariance);
       onMutated();
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : "Could not approve settlement.");
@@ -242,11 +247,45 @@ export function OrderTracker({
                   )}
 
                   {job.status === "DISPUTE_FLAGGED" && (
-                    <AgentInvestigationCard
-                      jobId={job.id}
-                      actorRole="jeweller"
-                      onRunUpdated={onMutated}
-                    />
+                    <>
+                      <AgentInvestigationCard
+                        jobId={job.id}
+                        actorRole="jeweller"
+                        onRunUpdated={onMutated}
+                      />
+                      {!job.jeweller_approved_at && (
+                        <div className="rounded-lg border border-saffron-700/25 bg-saffron-100/50 p-3 space-y-2.5">
+                          <label className="flex items-start gap-2 text-xs text-ink-900 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              className="mt-0.5 h-4 w-4 accent-saffron-700"
+                              checked={Boolean(acceptVarianceByJob[job.id])}
+                              onChange={(e) =>
+                                setAcceptVarianceByJob((prev) => ({
+                                  ...prev,
+                                  [job.id]: e.target.checked,
+                                }))
+                              }
+                            />
+                            <span>
+                              Accept flagged weight variance (rev {job.return_revision ?? 1}) and
+                              approve settlement as-is.
+                            </span>
+                          </label>
+                          <Button
+                            variant="confirm"
+                            size="md"
+                            disabled={!acceptVarianceByJob[job.id]}
+                            loading={approvingId === job.id}
+                            onClick={() =>
+                              void handleJewellerApprove(job.id, job.return_revision, true)
+                            }
+                          >
+                            Approve Settlement with Variance
+                          </Button>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               )}
