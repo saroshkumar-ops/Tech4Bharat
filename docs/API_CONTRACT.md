@@ -465,6 +465,22 @@ Returns `WastageCheck` with both `allowed_ghat_g` and `agreed_ghat_g` (`"1.899"`
 
 ---
 
+## 8c. Phase 2 Assurance Agent & Evidence
+
+### `POST /api/jobs/{id}/evidence` *(Job's Jeweller or Karigar)*
+
+Accepts `multipart/form-data` with `file` (JPEG/PNG/WEBP) and `kind` (`"return_scale"` | `"scrap_scale"`). Persists content-addressed file under `MEDIA_DIR/evidence/` and records provenance in `evidence_records` scoped to `job.return_revision`.
+
+### `POST /api/jobs/{id}/investigate` *(Job's Jeweller or Karigar)*
+
+Runs the bounded Phase 2 Assurance Agent (`get_job_snapshot`, `reconcile_return`, `list_evidence`, `extract_scale_reading`, `simulate_reconciliation`, `request_evidence`) and persists an `AgentRun` in `agent_runs`. Strictly advisory (`human_approval_required: true` always; never settles or modifies custody weights). Idempotent on the same `return_revision` until new evidence is uploaded.
+
+### `GET /api/jobs/{id}/agent-runs` *(Job's Jeweller or Karigar)*
+
+Returns `list[AgentRun]` ordered newest first. Prior runs are automatically marked `"status": "STALE"` when a new return weighing is submitted via `POST /api/jobs/{id}/return`.
+
+---
+
 ## 9. Karigar Profile, KariKosh Trust Passport & Scoped Directory
 
 ### `GET /api/karigars` *(Jeweller only; `403` for karigar)*

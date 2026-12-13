@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.agents.agent_provider import AgentProvider, build_default_agent_provider
 from app.agents.vision_agent import GeminiVisionProvider, VisionProvider
 from app.agents.voice_agent import VoiceAgent
 from app.core.auth import Actor, AuthError, verify_demo_token
@@ -34,6 +35,11 @@ def get_uploads_dir() -> str | None:
 def get_voice_agent() -> VoiceAgent:
     """Dependency returning the VoiceAgent configured with settings.media_dir."""
     return VoiceAgent(media_dir=settings.media_dir)
+
+
+def get_agent_provider() -> AgentProvider:
+    """Dependency returning the Phase 2 Assurance Agent provider."""
+    return build_default_agent_provider()
 
 
 def get_actor(

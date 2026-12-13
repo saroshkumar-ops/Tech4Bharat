@@ -17,10 +17,13 @@ from app.services.job_service import (
     get_job_ledger,
     get_job_snapshot,
     get_job_voice_contract,
+    investigate_job_for_actor,
     issue_job,
+    list_job_agent_runs,
     list_jobs_for_actor,
     preview_reconciliation,
     submit_return,
+    upload_job_evidence,
 )
 from app.services.karigar_service import (
     get_karigar_ledger,
@@ -47,9 +50,12 @@ __all__ = [
     "get_karigar_ledger",
     "get_karigar_profile",
     "get_karikosh_breakdown",
+    "investigate_job_for_actor",
     "issue_job",
+    "list_job_agent_runs",
     "list_jobs_for_actor",
     "list_karigars_for_actor",
     "preview_reconciliation",
     "submit_return",
+    "upload_job_evidence",
 ]

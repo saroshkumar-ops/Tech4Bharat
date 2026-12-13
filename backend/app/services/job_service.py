@@ -10,12 +10,20 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_EVEN
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.agents.agent_provider import AgentProvider
+from app.agents.agent_schemas import AgentRun, EvidenceItem
+from app.agents.assurance_agent import (
+    list_agent_runs_for_job,
+    mark_prior_runs_stale,
+    run_assurance_investigation,
+)
 from app.agents.settlement_agent import (
     ApprovalState,
     InvalidTransition,
@@ -43,6 +51,7 @@ from app.core.security import (
     verify_chain,
 )
 from app.db.database import (
+    EvidenceRecord,
     Jeweller,
     JobOrder,
     Karigar,
@@ -595,6 +604,103 @@ def confirm_job(
     return build_job_out(job)
 
 
+def upload_job_evidence(
+    db: Session,
+    actor: Actor,
+    job_id: str,
+    *,
+    image_bytes: bytes,
+    mime_type: str | None = None,
+    kind: str,
+    uploads_dir: str | None = None,
+    now: datetime | None = None,
+) -> EvidenceItem:
+    """Validate and persist photo evidence scoped to a job and its current return_revision."""
+    if kind not in ("return_scale", "scrap_scale"):
+        raise DomainValidationError(
+            f"Unsupported evidence kind {kind!r}; expected 'return_scale' or 'scrap_scale'."
+        )
+
+    ts = _utc_now(now)
+    job = _get_scoped_job_orm(db, actor, job_id)
+
+    target_dir = (
+        Path(uploads_dir) / "evidence"
+        if uploads_dir is not None
+        else settings.media_dir / "evidence"
+    )
+    try:
+        ref = save_evidence_file(
+            image_bytes,
+            mime_type,
+            uploads_dir=str(target_dir),
+            now=ts,
+        )
+    except ValueError as exc:
+        raise DomainValidationError(str(exc)) from exc
+
+    ev_id = str(uuid.uuid4())
+    url = f"/media/evidence/{Path(ref.path).name}"
+    rec = EvidenceRecord(
+        id=ev_id,
+        job_id=job.id,
+        kind=kind,
+        file_path=ref.path,
+        url=url,
+        digest=ref.digest,
+        mime_type=ref.mime_type,
+        size_bytes=ref.size_bytes,
+        uploader_role=actor.role,
+        uploader_id=actor.id,
+        revision=job.return_revision,
+        uploaded_at=ts,
+    )
+    try:
+        db.add(rec)
+        db.commit()
+        db.refresh(rec)
+    except Exception:
+        db.rollback()
+        raise
+
+    return EvidenceItem(
+        evidence_id=rec.id,
+        kind=rec.kind,  # type: ignore[arg-type]
+        url=rec.url,
+        digest=rec.digest,
+        uploader_role=rec.uploader_role,  # type: ignore[arg-type]
+        revision=rec.revision,
+        uploaded_at=rec.uploaded_at,
+    )
+
+
+def investigate_job_for_actor(
+    db: Session,
+    actor: Actor,
+    job_id: str,
+    *,
+    agent_provider: AgentProvider | None = None,
+    vision_provider: VisionProvider | None = None,
+    now: datetime | None = None,
+) -> AgentRun:
+    """Run (or return idempotent active) Phase 2 Assurance Agent investigation."""
+    job = _get_scoped_job_orm(db, actor, job_id)
+    return run_assurance_investigation(
+        db,
+        job,
+        actor,
+        agent_provider=agent_provider,
+        vision_provider=vision_provider,
+        now=now,
+    )
+
+
+def list_job_agent_runs(db: Session, actor: Actor, job_id: str) -> list[AgentRun]:
+    """Read-only: return persisted Assurance Agent runs for an authorized job."""
+    job = _get_scoped_job_orm(db, actor, job_id)
+    return list_agent_runs_for_job(db, job.id)
+
+
 def advance_milestone(
     db: Session,
     actor: Actor,
@@ -709,6 +815,7 @@ def submit_return(
         job.settlement_hash = None
         job.status = final_status
         job.updated_at = ts
+        mark_prior_runs_stale(db, job.id, now=ts)
         db.flush()
 
         payload: dict[str, Any] = {
@@ -925,3 +1032,100 @@ def approve_settlement(
         raise
 
     return build_job_out(job)
+
+
+def upload_job_evidence(
+    db: Session,
+    actor: Actor,
+    job_id: str,
+    *,
+    image_bytes: bytes,
+    mime_type: str | None = None,
+    kind: str,
+    uploads_dir: str | None = None,
+    now: datetime | None = None,
+) -> EvidenceItem:
+    """Validate and persist photo evidence scoped to a job and its current return_revision."""
+    if kind not in ("return_scale", "scrap_scale"):
+        raise DomainValidationError(
+            f"Unsupported evidence kind {kind!r}; expected 'return_scale' or 'scrap_scale'."
+        )
+
+    ts = _utc_now(now)
+    job = _get_scoped_job_orm(db, actor, job_id)
+
+    target_dir = (
+        Path(uploads_dir) / "evidence"
+        if uploads_dir is not None
+        else settings.media_dir / "evidence"
+    )
+    try:
+        ref = save_evidence_file(
+            image_bytes,
+            mime_type,
+            uploads_dir=str(target_dir),
+            now=ts,
+        )
+    except ValueError as exc:
+        raise DomainValidationError(str(exc)) from exc
+
+    ev_id = str(uuid.uuid4())
+    url = f"/media/evidence/{Path(ref.path).name}"
+    rec = EvidenceRecord(
+        id=ev_id,
+        job_id=job.id,
+        kind=kind,
+        file_path=ref.path,
+        url=url,
+        digest=ref.digest,
+        mime_type=ref.mime_type,
+        size_bytes=ref.size_bytes,
+        uploader_role=actor.role,
+        uploader_id=actor.id,
+        revision=job.return_revision,
+        uploaded_at=ts,
+    )
+    try:
+        db.add(rec)
+        db.commit()
+        db.refresh(rec)
+    except Exception:
+        db.rollback()
+        raise
+
+    return EvidenceItem(
+        evidence_id=rec.id,
+        kind=rec.kind,  # type: ignore[arg-type]
+        url=rec.url,
+        digest=rec.digest,
+        uploader_role=rec.uploader_role,  # type: ignore[arg-type]
+        revision=rec.revision,
+        uploaded_at=rec.uploaded_at,
+    )
+
+
+def investigate_job_for_actor(
+    db: Session,
+    actor: Actor,
+    job_id: str,
+    *,
+    agent_provider: AgentProvider | None = None,
+    vision_provider: VisionProvider | None = None,
+    now: datetime | None = None,
+) -> AgentRun:
+    """Run (or return idempotent active) Phase 2 Assurance Agent investigation."""
+    job = _get_scoped_job_orm(db, actor, job_id)
+    return run_assurance_investigation(
+        db,
+        job,
+        actor,
+        agent_provider=agent_provider,
+        vision_provider=vision_provider,
+        now=now,
+    )
+
+
+def list_job_agent_runs(db: Session, actor: Actor, job_id: str) -> list[AgentRun]:
+    """Read-only: return persisted Assurance Agent runs for an authorized job."""
+    job = _get_scoped_job_orm(db, actor, job_id)
+    return list_agent_runs_for_job(db, job.id)
