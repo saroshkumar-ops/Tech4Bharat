@@ -237,6 +237,8 @@ def run_assurance_investigation(
     deadline = time.monotonic() + max(0.1, timeout_s)
 
     def _safe_manual_review(reason_code: str, message: str, status: str = "MANUAL_REVIEW") -> AgentRun:
+        safe_msg = message[:397] + "..." if len(message) > 400 else message
+        safe_summary = message[:597] + "..." if len(message) > 600 else message
         run = AgentRun(
             run_id=run_id,
             job_id=job.id,
@@ -254,10 +256,10 @@ def run_assurance_investigation(
                 type="JOINT_REWEIGH",
                 recipient_role="both",
                 reason_code=reason_code,
-                message=message,
+                message=safe_msg,
             ),
             human_approval_required=True,
-            summary=message,
+            summary=safe_summary,
             evidence_items=evidence_items,
             created_at=ts,
         )
