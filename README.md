@@ -6,7 +6,7 @@
 - **Theme:** Theme 2 — JewelTech
 - **Problem Statement:** PS 2.2 — *"Gold given to karigars for job-work is tracked on trust, and disputes follow"*
 - **Track:** Track 1 — Agentic AI
-- **Team:** **thenewchapter** (Sarosh & Amogh)
+- **Team:** **thenewchapter** (Sarosh, Amogh, Shrihari and Sudhanva)
 
 ---
 
