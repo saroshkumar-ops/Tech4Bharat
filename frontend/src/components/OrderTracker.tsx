@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
+import { AgentInvestigationCard } from "@/components/AgentInvestigationCard";
 import { MilestoneStepper } from "@/components/MilestoneStepper";
 import { ReconciliationCard } from "@/components/ReconciliationCard";
 import { ReturnForm } from "@/components/ReturnForm";
@@ -187,14 +188,15 @@ export function OrderTracker({
 
               <MilestoneStepper current={job.milestone} />
 
-              {job.status === "IN_PROGRESS" && expandedReturnId !== job.id && (
+              {(job.status === "IN_PROGRESS" || job.status === "DISPUTE_FLAGGED") &&
+                expandedReturnId !== job.id && (
                 <div className="pt-1">
                   <button
                     type="button"
                     onClick={() => setExpandedReturnId(job.id)}
                     className="inline-flex min-h-9 items-center rounded-md border border-ink-900 bg-white px-3 text-xs font-semibold text-ink-900 hover:bg-muslin-50 cursor-pointer"
                   >
-                    Record Return
+                    {job.status === "DISPUTE_FLAGGED" ? "Record Corrected Return" : "Record Return"}
                   </button>
                 </div>
               )}
@@ -237,6 +239,14 @@ export function OrderTracker({
                     >
                       Approve Settlement
                     </Button>
+                  )}
+
+                  {job.status === "DISPUTE_FLAGGED" && (
+                    <AgentInvestigationCard
+                      jobId={job.id}
+                      actorRole="jeweller"
+                      onRunUpdated={onMutated}
+                    />
                   )}
                 </div>
               )}

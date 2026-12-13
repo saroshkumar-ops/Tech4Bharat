@@ -28,6 +28,18 @@ export function useKarigarLedger(id: number | null) {
   return useSWR(id ? ["karigar-ledger", id] : null, () => (id ? api.getKarigarLedger(id) : null));
 }
 
+export function useAgentRuns(
+  jobId: string | null,
+  actorRole: "jeweller" | "karigar",
+  enabled = true,
+) {
+  return useSWR(
+    jobId && enabled ? ["agent-runs", jobId, actorRole] : null,
+    () => (jobId ? api.listAgentRuns(jobId, actorRole) : []),
+    { refreshInterval: 4000 },
+  );
+}
+
 export function useWastageCheck(craft: CraftType, pct: string, weight: string) {
   const [debounced, setDebounced] = useState({ craft, pct, weight });
 

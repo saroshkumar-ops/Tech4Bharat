@@ -54,6 +54,12 @@ export interface SettlementResult {
   variance_g: DecimalString;
   status: "BALANCED" | "DISPUTE_FLAGGED";
   deficit_mg: number;
+  surplus_mg?: number;
+  direction?: "NONE" | "DEFICIT" | "SURPLUS";
+  implied_actual_loss_g?: DecimalString;
+  loss_pct_of_issued?: DecimalString;
+  ghat_used_pct?: DecimalString;
+  value_at_risk_inr?: DecimalString | null;
   message: string;
 }
 
@@ -142,4 +148,73 @@ export interface IssueJobRequest {
   scale_evidence_digest?: string | null;
   notes: string;
   wastage_acknowledged?: boolean;
+}
+
+// --- Phase 2: Agentic Discrepancy Investigation Contracts (Guide §7 & §9) ---
+
+export type AgentRunStatus =
+  | "COMPLETED"
+  | "WAITING_FOR_EVIDENCE"
+  | "MANUAL_REVIEW"
+  | "FAILED"
+  | "STALE";
+
+export type AgentTrigger = "RETURN_DISCREPANCY" | "EVIDENCE_UPLOADED" | "MANUAL_INVESTIGATE";
+
+export interface AgentFact {
+  code: string;
+  label?: string;
+  value: string;
+  unit?: string;
+  source_ref: string;
+  verified: boolean;
+}
+
+export interface AgentHypothesis {
+  code: string;
+  description?: string;
+  state: "UNVERIFIED" | "SUPPORTED" | "REJECTED";
+  evidence_refs: string[];
+}
+
+export interface AgentToolStep {
+  step: number;
+  tool_name: string;
+  observation: string;
+  recorded_at: string;
+}
+
+export interface AgentNextAction {
+  type: "REQUEST_EVIDENCE" | "REVIEW_AND_RESUBMIT" | "JOINT_REWEIGH" | "NO_ACTION";
+  recipient_role: "jeweller" | "karigar" | "both";
+  reason_code: string;
+  message: string;
+}
+
+export interface EvidenceItem {
+  evidence_id: string;
+  kind: "issue_scale" | "return_scale" | "scrap_scale";
+  url: string | null;
+  digest: string;
+  uploader_role: "jeweller" | "karigar";
+  revision: number;
+  uploaded_at: string;
+}
+
+export interface AgentRun {
+  run_id: string;
+  job_id: string;
+  snapshot_version: number;
+  trigger: AgentTrigger;
+  status: AgentRunStatus;
+  is_mock_simulation?: boolean;
+  facts: AgentFact[];
+  hypotheses: AgentHypothesis[];
+  tool_calls: AgentToolStep[];
+  simulated_reconciliation?: SettlementResult | null;
+  next_action: AgentNextAction;
+  human_approval_required: true;
+  summary: string;
+  evidence_items?: EvidenceItem[];
+  created_at: string;
 }

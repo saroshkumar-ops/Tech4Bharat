@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { Camera } from "lucide-react";
+import { useRef, useState } from "react";
 import { ReconciliationCard } from "@/components/ReconciliationCard";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
@@ -16,8 +17,12 @@ interface ReturnFormProps {
 }
 
 export function ReturnForm({ job, onSubmitted, onCancel }: ReturnFormProps) {
-  const [ornamentText, setOrnamentText] = useState("50.151");
-  const [scrapText, setScrapText] = useState("2.200");
+  const [ornamentText, setOrnamentText] = useState(
+    job.returned_ornament_g ?? "50.151",
+  );
+  const [scrapText, setScrapText] = useState(job.returned_scrap_g ?? "2.200");
+  const [returnPhoto, setReturnPhoto] = useState<File | null>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,6 +44,9 @@ export function ReturnForm({ job, onSubmitted, onCancel }: ReturnFormProps) {
     setSubmitting(true);
     setError(null);
     try {
+      if (returnPhoto) {
+        await api.uploadJobEvidence(job.id, returnPhoto, "return_scale", "jeweller");
+      }
       const result = await api.submitReturn(job.id, {
         returned_ornament_g: ornamentText.trim(),
         returned_scrap_g: scrapText.trim(),
@@ -98,13 +106,34 @@ export function ReturnForm({ job, onSubmitted, onCancel }: ReturnFormProps) {
 
       {error && <Notice tone="error">{error}</Notice>}
 
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <Button variant="secondary" onClick={onCancel} disabled={submitting}>
-          Cancel
-        </Button>
-        <Button type="submit" variant="confirm" loading={submitting} disabled={!canPreview}>
-          Submit &amp; Reconcile
-        </Button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="hidden"
+            onChange={(e) => setReturnPhoto(e.target.files?.[0] ?? null)}
+          />
+          <button
+            type="button"
+            onClick={() => photoInputRef.current?.click()}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-muslin-200 bg-muslin-50 px-3 text-xs font-medium text-ink-900 hover:bg-white cursor-pointer"
+          >
+            <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{returnPhoto ? `Photo: ${returnPhoto.name}` : "Attach return scale photo (optional)"}</span>
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" onClick={onCancel} disabled={submitting}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="confirm" loading={submitting} disabled={!canPreview}>
+            {job.status === "DISPUTE_FLAGGED" ? "Submit Corrected Return" : "Submit & Reconcile"}
+          </Button>
+        </div>
       </div>
     </form>
   );
