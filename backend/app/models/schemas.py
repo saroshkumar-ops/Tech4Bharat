@@ -12,7 +12,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN
 from enum import Enum
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PlainSerializer
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PlainSerializer, model_validator
 
 
 class JobStatus(str, Enum):
@@ -339,6 +339,7 @@ class WastageCheck(BaseModel):
     band_max_pct: PctDecimal
     ghat_pct: PctDecimal
     allowed_ghat_g: WeightDecimal
+    agreed_ghat_g: WeightDecimal | None = None
     band_min_g: WeightDecimal
     band_max_g: WeightDecimal
     excess_g: WeightDecimal
@@ -349,6 +350,48 @@ class WastageCheck(BaseModel):
     requires_acknowledgement: bool
     message_key: str
     params: dict[str, str]
+
+    @model_validator(mode="after")
+    def _populate_agreed_ghat_alias(self) -> WastageCheck:
+        """Keep `agreed_ghat_g` aligned with `allowed_ghat_g` for frontend PolicyCheck."""
+        if self.agreed_ghat_g is None:
+            self.agreed_ghat_g = self.allowed_ghat_g
+        return self
+
+
+class WastageCheckRequest(BaseModel):
+    """Stateless advisory wastage policy check request (accepts wastage_pct or ghat_pct)."""
+
+    craft_type: CraftType
+    issued_weight_g: PositiveWeightDecimal
+    wastage_pct: PctDecimal | None = None
+    ghat_pct: PctDecimal | None = None
+    gold_rate_per_g: MoneyDecimal | None = None
+    purity_karat: int | None = Field(default=None, ge=1, le=24)
+
+    @model_validator(mode="after")
+    def _require_pct(self) -> WastageCheckRequest:
+        if self.wastage_pct is None and self.ghat_pct is None:
+            raise ValueError("Either 'wastage_pct' or 'ghat_pct' must be provided.")
+        return self
+
+    @property
+    def resolved_ghat_pct(self) -> Decimal:
+        """Return the caller-supplied wastage percentage."""
+        if self.wastage_pct is not None:
+            return self.wastage_pct
+        assert self.ghat_pct is not None
+        return self.ghat_pct
+
+
+class VoiceContractOut(BaseModel):
+    """Deterministic vernacular voice contract response."""
+
+    language: Literal["kn", "hi", "te"]
+    script: str
+    audio_url: str | None = None
+    engine: Literal["EDGE_TTS", "BROWSER_TTS"]
+    script_sha256: str
 
 
 class JobOut(BaseModel):

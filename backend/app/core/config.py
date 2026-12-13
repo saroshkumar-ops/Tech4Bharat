@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from decimal import Decimal, ROUND_HALF_EVEN
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from pydantic import Field, field_validator, model_validator
@@ -20,6 +21,7 @@ class Settings(BaseSettings):
     VISION_TIMEOUT_S: float = Field(default=10.0, gt=0)
     VISION_MAX_IMAGE_MB: int = Field(default=8, ge=1)
     UPLOADS_DIR: str = "uploads"
+    MEDIA_DIR: str = "media"
     CORS_ORIGINS: str = "http://localhost:3000"
     ENV: str = "development"
     SETTLEMENT_TOLERANCE_G: Decimal = Decimal("0.005")
@@ -51,6 +53,11 @@ class Settings(BaseSettings):
         if not dec.is_finite() or dec < Decimal("0"):
             raise ValueError("SETTLEMENT_TOLERANCE_G must be finite and non-negative.")
         return dec.quantize(Decimal("0.001"), rounding=ROUND_HALF_EVEN)
+
+    @property
+    def media_dir(self) -> Path:
+        """Return the root directory used for generated static media (e.g. voice MP3s)."""
+        return Path(self.MEDIA_DIR)
 
     @property
     def cors_origins_list(self) -> list[str]:
