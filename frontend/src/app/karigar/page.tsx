@@ -4,6 +4,7 @@ import { Briefcase, CheckCircle2, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { AgentInvestigationCard } from "@/components/AgentInvestigationCard";
 import { AudioContract } from "@/components/AudioContract";
 import { KariKoshCard } from "@/components/KariKoshCard";
 import { MilestoneStepper } from "@/components/MilestoneStepper";
@@ -74,11 +75,10 @@ export default function KarigarPage() {
   }, [jobs]);
 
   const pendingSign = jobs.filter((j) => j.status === "PENDING_KARIGAR_SIGN");
+  const disputedJobs = jobs.filter((j) => j.status === "DISPUTE_FLAGGED");
   const awaitingApproval = jobs.filter((j) => j.status === "PENDING_SETTLEMENT_APPROVAL");
   const inProgress = jobs.filter((j) => j.status === "IN_PROGRESS");
-  const completedOrDisputed = jobs.filter(
-    (j) => j.status === "SETTLED" || j.status === "DISPUTE_FLAGGED",
-  );
+  const completedJobs = jobs.filter((j) => j.status === "SETTLED");
 
   const refreshAll = async () => {
     await Promise.all([mutateJobs(), mutateProfile()]);
@@ -199,6 +199,48 @@ export default function KarigarPage() {
               />
             ))}
 
+            {disputedJobs.map((job) => {
+              const issuedMg = (parseGrams(job.issued_weight_g) ?? 0) as Milligrams;
+              const ghatMg = (parseGrams(job.agreed_ghat_g) ?? 0) as Milligrams;
+              const ornamentMg = (parseGrams(job.returned_ornament_g ?? "0") ?? 0) as Milligrams;
+              const scrapMg = (parseGrams(job.returned_scrap_g ?? "0") ?? 0) as Milligrams;
+              const varianceMg = (parseGrams(
+                (job.variance_g ?? "0").replace(/^\+/, "").replace(/^-/, ""),
+              ) ?? 0) as Milligrams;
+              const signedVar = (job.variance_g?.startsWith("-") ? -varianceMg : varianceMg) as Milligrams;
+              const wagePaise = (parseRupees(job.piece_rate_wage) ?? 0) as Paise;
+
+              return (
+                <article
+                  key={job.id}
+                  className="rounded-lg border border-madder-300/40 bg-velvet-900 p-4 space-y-4"
+                >
+                  <h2 className="text-base font-bold text-white">{job.ornament_type}</h2>
+                  <ReconciliationCard
+                    mode="result"
+                    issuedMg={issuedMg}
+                    ornamentMg={ornamentMg}
+                    scrapMg={scrapMg}
+                    ghatMg={ghatMg}
+                    varianceMg={signedVar}
+                    outcome="DISPUTE_FLAGGED"
+                    wageFormatted={formatInr(wagePaise)}
+                    karigarName={profile?.karigar.name ?? "Karigar"}
+                    jewellerApproved={Boolean(job.jeweller_approved_at)}
+                    karigarApproved={Boolean(job.karigar_approved_at)}
+                    receiptHash={job.settlement_hash}
+                    scalePhotoUrl={job.scale_photo_path}
+                  />
+                  <AgentInvestigationCard
+                    jobId={job.id}
+                    actorRole="karigar"
+                    dark
+                    onRunUpdated={() => void refreshAll()}
+                  />
+                </article>
+              );
+            })}
+
             {awaitingApproval.map((job) => {
               const issuedMg = (parseGrams(job.issued_weight_g) ?? 0) as Milligrams;
               const ghatMg = (parseGrams(job.agreed_ghat_g) ?? 0) as Milligrams;
@@ -274,9 +316,9 @@ export default function KarigarPage() {
               );
             })}
 
-            {completedOrDisputed.length > 0 && (
+            {completedJobs.length > 0 && (
               <div className="divide-y divide-velvet-700 border border-velvet-700 bg-velvet-900 rounded-lg">
-                {completedOrDisputed.map((job) => {
+                {completedJobs.map((job) => {
                   const wagePaise = (parseRupees(job.piece_rate_wage) ?? 0) as Paise;
                   return (
                     <div
