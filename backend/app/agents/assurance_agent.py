@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -27,6 +28,7 @@ from app.agents.agent_schemas import (
     AgentToolStep,
     AgentTrigger,
     EvidenceItem,
+    ExecutionMode,
 )
 from app.agents.agent_tools import (
     ALLOWED_TOOLS,
@@ -52,7 +54,12 @@ def _utc_now(now: datetime | None = None) -> datetime:
     return now.astimezone(timezone.utc)
 
 
-def _list_job_evidence_items(db: Session, job_id: str) -> list[EvidenceItem]:
+def _list_job_evidence_items(
+    db: Session,
+    job_id: str,
+    *,
+    current_revision: int | None = None,
+) -> list[EvidenceItem]:
     rows = list(
         db.execute(
             select(EvidenceRecord)
@@ -62,7 +69,7 @@ def _list_job_evidence_items(db: Session, job_id: str) -> list[EvidenceItem]:
         .scalars()
         .all()
     )
-    return [
+    items = [
         EvidenceItem(
             evidence_id=r.id,
             kind=r.kind,  # type: ignore[arg-type]
@@ -73,6 +80,13 @@ def _list_job_evidence_items(db: Session, job_id: str) -> list[EvidenceItem]:
             uploaded_at=r.uploaded_at,
         )
         for r in rows
+    ]
+    if current_revision is None:
+        return items
+    return [
+        item
+        for item in items
+        if item.kind == "issue_scale" or item.revision == current_revision
     ]
 
 
@@ -155,7 +169,11 @@ def run_assurance_investigation(
 ) -> AgentRun:
     """Execute the bounded observation-driven Phase 2 Assurance Agent loop."""
     ts = _utc_now(now)
-    evidence_items = _list_job_evidence_items(db, job.id)
+    evidence_items = _list_job_evidence_items(
+        db,
+        job.id,
+        current_revision=job.return_revision,
+    )
 
     # Idempotency: return existing COMPLETED / WAITING_FOR_EVIDENCE run if same revision
     # and no newer evidence uploaded (never cache MANUAL_REVIEW/FAILED or FakeAgentProvider runs)
@@ -207,10 +225,16 @@ def run_assurance_investigation(
     facts: list[AgentFact] = []
     simulated_reconciliation = None
     seen_calls: set[str] = set()
+    valid_refs: set[str] = {item.evidence_id for item in evidence_items}
     allowed_list = sorted(ALLOWED_TOOLS)
-    is_mock = not isinstance(provider, RuleBasedAssuranceProvider) and getattr(
-        provider, "model_id", ""
-    ).startswith("fake")
+    model_id = getattr(provider, "model_id", "unknown")
+    is_mock = not isinstance(provider, RuleBasedAssuranceProvider) and model_id.startswith("fake")
+    execution_mode: ExecutionMode = (
+        "mock_simulation"
+        if is_mock
+        else ("deterministic_fallback" if isinstance(provider, RuleBasedAssuranceProvider) else "gemini")
+    )
+    deadline = time.monotonic() + max(0.1, timeout_s)
 
     def _safe_manual_review(reason_code: str, message: str, status: str = "MANUAL_REVIEW") -> AgentRun:
         run = AgentRun(
@@ -219,6 +243,8 @@ def run_assurance_investigation(
             snapshot_version=job.return_revision,
             trigger=resolved_trigger,
             status=status,  # type: ignore[arg-type]
+            execution_mode=execution_mode,
+            model_id=model_id,
             is_mock_simulation=is_mock,
             facts=facts,
             hypotheses=[],
@@ -235,23 +261,29 @@ def run_assurance_investigation(
             evidence_items=evidence_items,
             created_at=ts,
         )
-        return _persist_run(db, run, model_id=getattr(provider, "model_id", "unknown"), now=ts)
+        return _persist_run(db, run, model_id=model_id, now=ts)
 
     for step in range(1, max_steps + 1):
         decision: AgentDecision | None = None
         last_exc: Exception | None = None
         for attempt in range(MAX_TRANSIENT_RETRIES + 1):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return _safe_manual_review(
+                    "INVESTIGATION_TIMEOUT",
+                    f"Investigation exceeded overall {timeout_s:.1f}s deadline; manual review recommended.",
+                )
             try:
                 decision = provider.choose_action(
                     observations,
                     allowed_list,
                     step=step,
-                    timeout_s=timeout_s,
+                    timeout_s=remaining,
                 )
                 break
             except (AgentProviderTimeoutError, AgentProviderTransientError) as exc:
                 last_exc = exc
-                if attempt < MAX_TRANSIENT_RETRIES:
+                if attempt < MAX_TRANSIENT_RETRIES and (deadline - time.monotonic()) > 0:
                     continue
             except AgentProviderError as exc:
                 return _safe_manual_review(
@@ -266,6 +298,36 @@ def run_assurance_investigation(
             )
 
         if decision.action == "finish":
+            if (decision.final_status or "COMPLETED") == "COMPLETED" and not tool_steps:
+                return _safe_manual_review(
+                    "UNGROUNDED_RECOMMENDATION",
+                    "Agent attempted to finish without running verification tools; manual review recommended.",
+                )
+
+            grounded_hypotheses: list[AgentHypothesis] = []
+            for hyp in decision.hypotheses:
+                verified_refs = [ref for ref in hyp.evidence_refs if ref in valid_refs]
+                if hyp.state == "SUPPORTED" and not verified_refs:
+                    base_desc = (hyp.description or "").strip()
+                    note = "(Downgraded: cited evidence was not verified in tool observations.)"
+                    grounded_hypotheses.append(
+                        AgentHypothesis(
+                            code=hyp.code,
+                            description=f"{base_desc} {note}".strip(),
+                            state="UNVERIFIED",
+                            evidence_refs=[],
+                        )
+                    )
+                else:
+                    grounded_hypotheses.append(
+                        AgentHypothesis(
+                            code=hyp.code,
+                            description=hyp.description,
+                            state=hyp.state,
+                            evidence_refs=verified_refs,
+                        )
+                    )
+
             next_action = decision.next_action or AgentNextAction(
                 type="JOINT_REWEIGH",
                 recipient_role="both",
@@ -278,9 +340,11 @@ def run_assurance_investigation(
                 snapshot_version=job.return_revision,
                 trigger=resolved_trigger,
                 status=decision.final_status or "COMPLETED",
+                execution_mode=execution_mode,
+                model_id=model_id,
                 is_mock_simulation=is_mock,
                 facts=facts,
-                hypotheses=decision.hypotheses,
+                hypotheses=grounded_hypotheses,
                 tool_calls=tool_steps,
                 simulated_reconciliation=simulated_reconciliation,
                 next_action=next_action,
@@ -289,7 +353,7 @@ def run_assurance_investigation(
                 evidence_items=evidence_items,
                 created_at=ts,
             )
-            return _persist_run(db, run, model_id=getattr(provider, "model_id", "unknown"), now=ts)
+            return _persist_run(db, run, model_id=model_id, now=ts)
 
         tool_name = decision.tool_name or ""
         call_sig = f"{tool_name}:{canonical_json(decision.arguments)}"
@@ -322,6 +386,10 @@ def run_assurance_investigation(
             )
         )
         facts.extend(tool_res.facts)
+        valid_refs.add(tool_res.source_ref)
+        valid_refs.update(tool_res.evidence_refs)
+        for fact in tool_res.facts:
+            valid_refs.add(fact.source_ref)
         if tool_res.simulated_reconciliation is not None:
             simulated_reconciliation = tool_res.simulated_reconciliation
 
@@ -342,6 +410,8 @@ def run_assurance_investigation(
                 snapshot_version=job.return_revision,
                 trigger=resolved_trigger,
                 status="WAITING_FOR_EVIDENCE",
+                execution_mode=execution_mode,
+                model_id=model_id,
                 is_mock_simulation=is_mock,
                 facts=facts,
                 hypotheses=[
@@ -360,7 +430,7 @@ def run_assurance_investigation(
                 evidence_items=evidence_items,
                 created_at=ts,
             )
-            return _persist_run(db, run, model_id=getattr(provider, "model_id", "unknown"), now=ts)
+            return _persist_run(db, run, model_id=model_id, now=ts)
 
     return _safe_manual_review(
         "STEP_BUDGET_EXHAUSTED",

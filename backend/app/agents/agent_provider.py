@@ -317,26 +317,48 @@ class GeminiAgentProvider:
         except Exception as exc:  # pragma: no cover
             raise AgentProviderError(f"google-genai SDK unavailable: {exc}") from exc
 
-        prompt = (
-            "You are SwarnaSetu's gold job-work assurance agent. "
-            "Never invent weights, purity, or identities. Never propose settlement or custody changes. "
-            f"Allowed tools: {allowed_tools}. Step {step}.\n"
-            f"Observations JSON:\n{json.dumps(observations, default=str)}\n"
-            "Return ONLY a JSON object matching AgentDecision."
+        from app.agents.agent_tools import TOOL_CONTRACTS
+
+        tool_contracts = {
+            name: TOOL_CONTRACTS[name]
+            for name in allowed_tools
+            if name in TOOL_CONTRACTS
+        }
+        decision_schema = AgentDecision.model_json_schema()
+        system_instruction = (
+            "You are SwarnaSetu's Gold Job-Work Assurance Agent. "
+            "Your role is strictly read-only and advisory: never invent weights, purity, or identities, "
+            "and never propose or execute binding settlement, wage, ghat, or trust-score changes. "
+            "Only cite evidence_refs that actually appeared in prior tool observations. "
+            "Distinguish hypothetical simulated weights from measured weights. "
+            "Return ONLY valid JSON conforming to the AgentDecision schema."
         )
-        client = genai.Client(api_key=self.api_key)
+        prompt = (
+            f"Step: {step}\n"
+            f"Allowed Tools & Argument Contracts:\n{json.dumps(tool_contracts, indent=2)}\n\n"
+            f"AgentDecision JSON Schema:\n{json.dumps(decision_schema, indent=2)}\n\n"
+            f"Observations JSON:\n{json.dumps(observations, default=str)}\n\n"
+            "Return ONLY a single JSON object matching AgentDecision."
+        )
+        timeout_ms = max(1000, int(timeout_s * 1000))
+        http_opts = types.HttpOptions(timeout=timeout_ms)
+        client = genai.Client(api_key=self.api_key, http_options=http_opts)
         try:
             response = client.models.generate_content(
                 model=self.model_id,
                 contents=prompt,
                 config=types.GenerateContentConfig(
+                    system_instruction=system_instruction,
                     response_mime_type="application/json",
                     temperature=0.0,
+                    http_options=http_opts,
                 ),
             )
         except TimeoutError as exc:
             raise AgentProviderTimeoutError(str(exc)) from exc
         except Exception as exc:
+            if "timeout" in str(exc).lower() or "timed out" in str(exc).lower():
+                raise AgentProviderTimeoutError(str(exc)) from exc
             raise AgentProviderTransientError(str(exc)) from exc
 
         raw = getattr(response, "text", None) or ""

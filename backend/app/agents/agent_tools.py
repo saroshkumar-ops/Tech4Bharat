@@ -41,6 +41,54 @@ ALLOWED_TOOLS: frozenset[str] = frozenset(
     }
 )
 
+TOOL_CONTRACTS: dict[str, dict[str, Any]] = {
+    "get_job_snapshot": {
+        "description": "Load authoritative issued weight, agreed ghat, return_revision, and recorded return weights.",
+        "arguments": {},
+    },
+    "list_evidence": {
+        "description": "List evidence photos for the job (filters return/scrap photos to current return_revision by default).",
+        "arguments": {
+            "kind": "optional string: 'all' | 'return' | 'issue' | 'issue_scale' | 'return_scale' | 'scrap_scale'",
+            "include_historical": "optional boolean (default false)",
+        },
+    },
+    "extract_scale_reading": {
+        "description": "Run OCR on a current-revision scale/chit evidence photo to obtain an unconfirmed candidate weight.",
+        "arguments": {
+            "evidence_id": "required string (from list_evidence)",
+            "region": "optional string: 'scale' | 'chit' (default 'scale')",
+        },
+    },
+    "reconcile_return": {
+        "description": "Run deterministic Decimal reconciliation on the job's currently recorded return weights.",
+        "arguments": {},
+    },
+    "simulate_reconciliation": {
+        "description": "Run a non-binding hypothetical what-if reconciliation for candidate ornament/scrap weights.",
+        "arguments": {
+            "ornament_g": "required decimal string (e.g. '23.188')",
+            "scrap_g": "optional decimal string (default '0.000')",
+        },
+    },
+    "check_wastage_policy": {
+        "description": "Evaluate whether the agreed ghat percentage falls within craft wastage policy bounds.",
+        "arguments": {},
+    },
+    "get_milestone_history": {
+        "description": "Fetch the immutable ledger and milestone history for this job.",
+        "arguments": {},
+    },
+    "request_evidence": {
+        "description": "Pause investigation (WAITING_FOR_EVIDENCE) and ask jeweller/karigar to upload a missing photo.",
+        "arguments": {
+            "kind": "optional string: 'return_scale' | 'scrap_scale'",
+            "recipient_role": "optional string: 'jeweller' | 'karigar' | 'both'",
+            "message": "required string explaining what evidence is needed",
+        },
+    },
+}
+
 FORBIDDEN_TOOLS: frozenset[str] = frozenset(
     {
         "approve",
@@ -206,6 +254,7 @@ class AgentToolRegistry:
         source_ref: str,
     ) -> ToolExecutionResult:
         kind_filter = str(arguments.get("kind", "all")).strip().lower()
+        include_historical = bool(arguments.get("include_historical", False))
         rows = list(
             ctx.db.execute(
                 select(EvidenceRecord)
@@ -215,7 +264,16 @@ class AgentToolRegistry:
             .scalars()
             .all()
         )
-        items = [_evidence_orm_to_item(r) for r in rows]
+        all_items = [_evidence_orm_to_item(r) for r in rows]
+        if include_historical:
+            items = all_items
+        else:
+            # Keep issue_scale (revision 0) and only current-revision return/scrap evidence.
+            items = [
+                i
+                for i in all_items
+                if i.kind == "issue_scale" or i.revision == ctx.job.return_revision
+            ]
         if kind_filter == "return":
             items = [i for i in items if i.kind in ("return_scale", "scrap_scale")]
         elif kind_filter == "issue":
@@ -223,11 +281,24 @@ class AgentToolRegistry:
         elif kind_filter in ("issue_scale", "return_scale", "scrap_scale"):
             items = [i for i in items if i.kind == kind_filter]
 
+        historical_count = sum(
+            1
+            for i in all_items
+            if i.kind in ("return_scale", "scrap_scale") and i.revision != ctx.job.return_revision
+        )
         return ToolExecutionResult(
             tool_name="list_evidence",
             source_ref=source_ref,
-            observation_summary=f"Found {len(items)} evidence item(s) for filter={kind_filter}.",
-            data={"items": [item.model_dump(mode="json") for item in items]},
+            observation_summary=(
+                f"Found {len(items)} evidence item(s) for filter={kind_filter}, "
+                f"revision={ctx.job.return_revision} (historical_excluded={0 if include_historical else historical_count})."
+            ),
+            data={
+                "items": [item.model_dump(mode="json") for item in items],
+                "current_revision": ctx.job.return_revision,
+                "include_historical": include_historical,
+                "historical_excluded": 0 if include_historical else historical_count,
+            },
             evidence_refs=[item.evidence_id for item in items],
         )
 
@@ -257,6 +328,17 @@ class AgentToolRegistry:
                 tool_name="extract_scale_reading",
                 source_ref=source_ref,
                 observation_summary=f"Evidence {evidence_id!r} not found for this job.",
+                is_error=True,
+            )
+
+        if rec.kind in ("return_scale", "scrap_scale") and rec.revision != ctx.job.return_revision:
+            return ToolExecutionResult(
+                tool_name="extract_scale_reading",
+                source_ref=source_ref,
+                observation_summary=(
+                    f"Rejected stale {rec.kind} evidence {evidence_id!r} from revision {rec.revision} "
+                    f"(current revision is {ctx.job.return_revision})."
+                ),
                 is_error=True,
             )
 
