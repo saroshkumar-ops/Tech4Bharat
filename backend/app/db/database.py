@@ -255,6 +255,43 @@ class LedgerEvent(Base):
     job: Mapped[JobOrder] = relationship(back_populates="ledger_events")
 
 
+class EvidenceRecord(Base):
+    """Persisted photo evidence metadata scoped to a job order and return revision."""
+
+    __tablename__ = "evidence_records"
+    __table_args__ = (Index("ix_evidence_records_job_id", "job_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    job_id: Mapped[str] = mapped_column(ForeignKey("job_orders.id"), nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    file_path: Mapped[str] = mapped_column(String(512), nullable=False)
+    url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    uploader_role: Mapped[str] = mapped_column(String(16), nullable=False)
+    uploader_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    uploaded_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+
+
+class AgentRunRecord(Base):
+    """Persisted Phase 2 Assurance Agent investigation run and safe tool trace."""
+
+    __tablename__ = "agent_runs"
+    __table_args__ = (Index("ix_agent_runs_job_id", "job_id"),)
+
+    run_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    job_id: Mapped[str] = mapped_column(ForeignKey("job_orders.id"), nullable=False)
+    snapshot_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    trigger: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    model_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    result_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False, default=utc_now, onupdate=utc_now)
+
+
 @event.listens_for(LedgerEvent, "before_update", propagate=True)
 def _prevent_ledger_update(mapper: Any, connection: Any, target: LedgerEvent) -> None:
     """Block ORM-level updates on append-only ledger events."""
