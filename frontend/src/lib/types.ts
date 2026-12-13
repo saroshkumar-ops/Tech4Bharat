@@ -161,6 +161,8 @@ export type AgentRunStatus =
 
 export type AgentTrigger = "RETURN_DISCREPANCY" | "EVIDENCE_UPLOADED" | "MANUAL_INVESTIGATE";
 
+export type ExecutionMode = "gemini" | "deterministic_fallback" | "mock_simulation";
+
 export interface AgentFact {
   code: string;
   label?: string;
@@ -207,6 +209,8 @@ export interface AgentRun {
   snapshot_version: number;
   trigger: AgentTrigger;
   status: AgentRunStatus;
+  execution_mode?: ExecutionMode;
+  model_id?: string;
   is_mock_simulation?: boolean;
   facts: AgentFact[];
   hypotheses: AgentHypothesis[];

@@ -17,7 +17,7 @@ from app.agents.agent_provider import (
     FakeAgentProvider,
     RuleBasedAssuranceProvider,
 )
-from app.agents.agent_schemas import AgentDecision
+from app.agents.agent_schemas import AgentDecision, AgentHypothesis
 from app.agents.vision_agent import FakeVisionProvider
 from app.api.dependencies import (
     get_agent_provider,
@@ -328,3 +328,143 @@ def test_agent_and_evidence_scoping_and_validation(agent_env: dict[str, Any]) ->
         ).status_code
         == 422
     )
+
+
+def test_old_revision_evidence_excluded_by_default_and_rejected_by_ocr(
+    agent_env: dict[str, Any],
+) -> None:
+    """P0: Old return_revision evidence must not leak into current-revision investigations."""
+    client: TestClient = agent_env["client"]
+    clock: _MutableClock = agent_env["clock"]
+    job_id, j_headers, _ = _create_disputed_demo_job(client, clock)
+
+    # Upload return_scale on revision 1
+    ev_rev1 = client.post(
+        f"/api/jobs/{job_id}/evidence",
+        headers=j_headers,
+        files={"file": ("rev1.jpg", _VALID_JPEG_BYTES, "image/jpeg")},
+        data={"kind": "return_scale"},
+    )
+    assert ev_rev1.status_code == 200
+    old_ev_id = ev_rev1.json()["evidence_id"]
+
+    # Submit corrected return (increments return_revision to 2, still disputed)
+    clock.now += timedelta(minutes=1)
+    ret2 = client.post(
+        f"/api/jobs/{job_id}/return",
+        headers=j_headers,
+        json={"returned_ornament_g": "23.120", "returned_scrap_g": "0.020"},
+    )
+    assert ret2.status_code == 200
+
+    # Investigating rev 2 with RuleBasedAssuranceProvider should NOT treat rev 1 photo as current
+    inv = client.post(f"/api/jobs/{job_id}/investigate", headers=j_headers)
+    assert inv.status_code == 200
+    body = inv.json()
+    assert body["status"] == "WAITING_FOR_EVIDENCE"
+    assert all(item["evidence_id"] != old_ev_id for item in body["evidence_items"])
+    assert body["execution_mode"] == "deterministic_fallback"
+    assert body["model_id"] == "deterministic-assurance-v1"
+
+    # Even if a model explicitly requests extract_scale_reading on old_ev_id, tool rejects it
+    agent_env["state"]["agent_provider"] = FakeAgentProvider(
+        [
+            AgentDecision(
+                action="call_tool",
+                tool_name="extract_scale_reading",
+                arguments={"evidence_id": old_ev_id},
+            ),
+            AgentDecision(
+                action="finish",
+                final_status="MANUAL_REVIEW",
+                summary="Old evidence rejected.",
+            ),
+        ]
+    )
+    inv_old = client.post(f"/api/jobs/{job_id}/investigate", headers=j_headers)
+    assert inv_old.status_code == 200
+    assert "Rejected stale return_scale evidence" in inv_old.json()["tool_calls"][0]["observation"]
+
+
+def test_grounding_downgrades_fabricated_refs_and_rejects_zero_tool_completion(
+    agent_env: dict[str, Any],
+) -> None:
+    """P1: Unsupported evidence_refs are downgraded to UNVERIFIED; 0-tool completion is rejected."""
+    client: TestClient = agent_env["client"]
+    clock: _MutableClock = agent_env["clock"]
+    job_id, j_headers, _ = _create_disputed_demo_job(client, clock)
+
+    # 1. Zero-tool COMPLETED -> rejected to MANUAL_REVIEW (UNGROUNDED_RECOMMENDATION)
+    agent_env["state"]["agent_provider"] = FakeAgentProvider(
+        [
+            AgentDecision(
+                action="finish",
+                final_status="COMPLETED",
+                summary="Claimed without tools.",
+            )
+        ]
+    )
+    zero_res = client.post(f"/api/jobs/{job_id}/investigate", headers=j_headers)
+    assert zero_res.status_code == 200
+    assert zero_res.json()["status"] == "MANUAL_REVIEW"
+    assert zero_res.json()["next_action"]["reason_code"] == "UNGROUNDED_RECOMMENDATION"
+    assert zero_res.json()["execution_mode"] == "mock_simulation"
+
+    # 2. Hypothesis citing fabricated evidence_ref -> downgraded to UNVERIFIED
+    agent_env["state"]["agent_provider"] = FakeAgentProvider(
+        [
+            AgentDecision(action="call_tool", tool_name="get_job_snapshot", arguments={}),
+            AgentDecision(
+                action="finish",
+                final_status="COMPLETED",
+                hypotheses=[
+                    AgentHypothesis(
+                        code="FABRICATED_CLAIM",
+                        description="Made up claim",
+                        state="SUPPORTED",
+                        evidence_refs=["nonexistent-ref-999"],
+                    )
+                ],
+                summary="Finished with fabricated ref.",
+            ),
+        ]
+    )
+    fab_res = client.post(f"/api/jobs/{job_id}/investigate", headers=j_headers)
+    assert fab_res.status_code == 200
+    hyp = fab_res.json()["hypotheses"][0]
+    assert hyp["state"] == "UNVERIFIED"
+    assert hyp["evidence_refs"] == []
+    assert "Downgraded" in hyp["description"]
+
+
+def test_approval_requires_approving_revision_and_accept_variance_works(
+    agent_env: dict[str, Any],
+) -> None:
+    """P1: Approve endpoint requires approving_revision and supports explicit accept_variance."""
+    client: TestClient = agent_env["client"]
+    clock: _MutableClock = agent_env["clock"]
+    job_id, j_headers, k_headers = _create_disputed_demo_job(client, clock)
+
+    missing_rev = client.post(f"/api/jobs/{job_id}/approve", headers=j_headers, json={})
+    assert missing_rev.status_code == 409
+
+    no_var = client.post(
+        f"/api/jobs/{job_id}/approve",
+        headers=j_headers,
+        json={"approving_revision": 1, "accept_variance": False},
+    )
+    assert no_var.status_code == 409
+
+    ok_j = client.post(
+        f"/api/jobs/{job_id}/approve",
+        headers=j_headers,
+        json={"approving_revision": 1, "accept_variance": True},
+    )
+    assert ok_j.status_code == 200
+    ok_k = client.post(
+        f"/api/jobs/{job_id}/approve",
+        headers=k_headers,
+        json={"approving_revision": 1, "accept_variance": True},
+    )
+    assert ok_k.status_code == 200
+    assert ok_k.json()["status"] == "SETTLED"

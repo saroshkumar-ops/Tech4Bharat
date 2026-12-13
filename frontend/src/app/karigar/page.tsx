@@ -28,6 +28,7 @@ export default function KarigarPage() {
   const [tab, setTab] = useState<"jobs" | "passport">("jobs");
   const [langOverride, setLangOverride] = useState<UiLanguage | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [acceptVarianceByJob, setAcceptVarianceByJob] = useState<Record<string, boolean>>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -107,11 +108,15 @@ export default function KarigarPage() {
     }
   };
 
-  const handleApproveSettlement = async (jobId: string, returnRevision?: number) => {
+  const handleApproveSettlement = async (
+    jobId: string,
+    returnRevision?: number,
+    acceptVariance = false,
+  ) => {
     setBusyId(jobId);
     setErrorMsg(null);
     try {
-      await api.approveSettlement(jobId, "karigar", returnRevision);
+      await api.approveSettlement(jobId, "karigar", returnRevision ?? 1, acceptVariance);
       await refreshAll();
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : "Could not approve settlement.");
@@ -237,6 +242,40 @@ export default function KarigarPage() {
                     dark
                     onRunUpdated={() => void refreshAll()}
                   />
+                  {!job.karigar_approved_at && (
+                    <div className="rounded-lg border border-saffron-700/40 bg-velvet-950 p-3 space-y-2.5">
+                      <label className="flex items-start gap-2 text-xs text-velvet-100 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          className="mt-0.5 h-4 w-4 accent-gold-400"
+                          checked={Boolean(acceptVarianceByJob[job.id])}
+                          onChange={(e) =>
+                            setAcceptVarianceByJob((prev) => ({
+                              ...prev,
+                              [job.id]: e.target.checked,
+                            }))
+                          }
+                        />
+                        <span>
+                          Accept flagged weight variance (rev {job.return_revision ?? 1}) and approve
+                          settlement.
+                        </span>
+                      </label>
+                      <Button
+                        size="xl"
+                        variant="confirm"
+                        disabled={!acceptVarianceByJob[job.id]}
+                        loading={busyId === job.id}
+                        onClick={() =>
+                          void handleApproveSettlement(job.id, job.return_revision, true)
+                        }
+                        icon={<CheckCircle2 className="h-5 w-5" />}
+                        className="w-full"
+                      >
+                        Approve with Variance
+                      </Button>
+                    </div>
+                  )}
                 </article>
               );
             })}

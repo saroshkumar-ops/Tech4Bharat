@@ -893,10 +893,12 @@ def approve_settlement(
     try:
         job = _lock_job_row_for_mutation(db, actor, job_id, ts)
 
-        if (
-            req.approving_revision is not None
-            and req.approving_revision != job.return_revision
-        ):
+        if req.approving_revision is None:
+            raise StaleApprovalRevision(
+                f"approving_revision is required; current return_revision is {job.return_revision}."
+            )
+
+        if req.approving_revision != job.return_revision:
             raise StaleApprovalRevision(
                 f"Stale approval revision {req.approving_revision}; current return_revision is {job.return_revision}."
             )

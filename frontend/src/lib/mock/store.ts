@@ -436,9 +436,25 @@ export const mockClient = {
     };
   },
 
-  async approveSettlement(id: string, party: "jeweller" | "karigar"): Promise<Job> {
+  async approveSettlement(
+    id: string,
+    party: "jeweller" | "karigar",
+    approvingRevision: number,
+    acceptVariance = false,
+  ): Promise<Job> {
     await delay(260);
     const now = new Date().toISOString();
+    const target = jobsStore.find((j) => j.id === id);
+    if (!target) {
+      throw new Error(`Job ${id} not found.`);
+    }
+    const currentRev = target.return_revision ?? 1;
+    if (approvingRevision !== currentRev) {
+      throw new Error(`Stale approval revision ${approvingRevision}; current return_revision is ${currentRev}.`);
+    }
+    if (target.status === "DISPUTE_FLAGGED" && !acceptVariance) {
+      throw new Error("Job has a flagged weight variance; accept variance to approve settlement.");
+    }
     jobsStore = jobsStore.map((job) => {
       if (job.id !== id) return job;
       const jewellerApprovedAt = party === "jeweller" ? now : job.jeweller_approved_at;
@@ -514,6 +530,8 @@ export const mockClient = {
         snapshot_version: rev,
         trigger: "RETURN_DISCREPANCY",
         status: "WAITING_FOR_EVIDENCE",
+        execution_mode: "mock_simulation",
+        model_id: "mock-assurance-v1",
         is_mock_simulation: true,
         facts: [
           {
@@ -580,6 +598,8 @@ export const mockClient = {
       snapshot_version: rev,
       trigger: evidence.length > 0 ? "EVIDENCE_UPLOADED" : "RETURN_DISCREPANCY",
       status: "COMPLETED",
+      execution_mode: "mock_simulation",
+      model_id: "mock-assurance-v1",
       is_mock_simulation: true,
       facts: [
         {

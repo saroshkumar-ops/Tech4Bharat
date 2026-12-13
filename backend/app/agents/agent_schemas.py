@@ -24,6 +24,8 @@ AgentTrigger = Literal[
     "MANUAL_INVESTIGATE",
 ]
 
+ExecutionMode = Literal["gemini", "deterministic_fallback", "mock_simulation"]
+
 EvidenceKind = Literal["issue_scale", "return_scale", "scrap_scale"]
 
 
@@ -90,6 +92,8 @@ class AgentRun(BaseModel):
     snapshot_version: int = Field(..., ge=0)
     trigger: AgentTrigger
     status: AgentRunStatus
+    execution_mode: ExecutionMode = "deterministic_fallback"
+    model_id: str = "rule-based-v1"
     is_mock_simulation: bool = False
     facts: list[AgentFact] = Field(default_factory=list)
     hypotheses: list[AgentHypothesis] = Field(default_factory=list)

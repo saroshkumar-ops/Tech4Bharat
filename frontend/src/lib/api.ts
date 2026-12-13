@@ -44,7 +44,12 @@ export interface ApiClient {
     id: string,
     body: { returned_ornament_g: string; returned_scrap_g: string },
   ): Promise<SettlementResult>;
-  approveSettlement(id: string, party: "jeweller" | "karigar", approvingRevision?: number): Promise<Job>;
+  approveSettlement(
+    id: string,
+    party: "jeweller" | "karigar",
+    approvingRevision: number,
+    acceptVariance?: boolean,
+  ): Promise<Job>;
   listKarigars(): Promise<KarigarSummary[]>;
   getKarigar(id: number): Promise<KarigarProfile>;
   getKarigarLedger(id: number): Promise<LedgerEventOut[]>;
@@ -309,15 +314,21 @@ const liveClient: ApiClient = {
     return "settlement" in res ? res.settlement : res;
   },
 
-  async approveSettlement(id: string, party: "jeweller" | "karigar", approvingRevision?: number) {
+  async approveSettlement(
+    id: string,
+    party: "jeweller" | "karigar",
+    approvingRevision: number,
+    acceptVariance = false,
+  ) {
     const storedKarigar =
       typeof window !== "undefined" ? Number(window.localStorage.getItem("swarnasetu_karigar_id") || "1") : 1;
     const actor: { role: "jeweller" | "karigar"; id: number } =
       party === "jeweller" ? { role: "jeweller", id: 1 } : { role: "karigar", id: storedKarigar };
-    const body =
-      approvingRevision !== undefined
-        ? { party, approving_revision: approvingRevision }
-        : { party };
+    const body = {
+      party,
+      approving_revision: approvingRevision,
+      accept_variance: acceptVariance,
+    };
     const job = await request<Job>(
       `/api/jobs/${id}/approve`,
       {
