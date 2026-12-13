@@ -1,6 +1,8 @@
-import { evaluateWastagePolicy, mockClient } from "@/lib/mock/store";
+import { mockClient } from "@/lib/mock/store";
 import type {
+  AgentRun,
   CraftType,
+  EvidenceItem,
   IssueJobRequest,
   Job,
   KarigarProfile,
@@ -46,6 +48,14 @@ export interface ApiClient {
   listKarigars(): Promise<KarigarSummary[]>;
   getKarigar(id: number): Promise<KarigarProfile>;
   getKarigarLedger(id: number): Promise<LedgerEventOut[]>;
+  investigateJob(jobId: string, actorRole: "jeweller" | "karigar"): Promise<AgentRun>;
+  listAgentRuns(jobId: string, actorRole: "jeweller" | "karigar"): Promise<AgentRun[]>;
+  uploadJobEvidence(
+    jobId: string,
+    image: Blob,
+    kind: "return_scale" | "scrap_scale",
+    actorRole: "jeweller" | "karigar",
+  ): Promise<EvidenceItem>;
 }
 
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -183,17 +193,14 @@ const liveClient: ApiClient = {
   },
 
   async checkWastage(input) {
-    try {
-      return await request<PolicyCheck>("/api/wastage/check", {
+    return request<PolicyCheck>(
+      "/api/wastage/check",
+      {
         method: "POST",
         body: JSON.stringify(input),
-      });
-    } catch (err) {
-      if (err instanceof ApiError && (err.status === 404 || err.status === 405)) {
-        return evaluateWastagePolicy(input.craft_type, input.wastage_pct, input.issued_weight_g);
-      }
-      throw err;
-    }
+      },
+      { role: "jeweller", id: 1 },
+    );
   },
 
   async issueJob(body: IssueJobRequest): Promise<Job> {
@@ -222,15 +229,25 @@ const liveClient: ApiClient = {
   },
 
   async getJob(id: string): Promise<Job> {
-    const job = await request<Job>(`/api/jobs/${id}`);
+    const storedKarigar =
+      typeof window !== "undefined" ? Number(window.localStorage.getItem("swarnasetu_karigar_id") || "1") : 1;
+    const actor = getStoredActor();
+    const resolvedActor: { role: "jeweller" | "karigar"; id: number } =
+      actor?.startsWith("karigar:") ? { role: "karigar", id: storedKarigar } : { role: "jeweller", id: 1 };
+    const job = await request<Job>(`/api/jobs/${id}`, {}, resolvedActor);
     return normalizeJobMedia(job);
   },
 
   async getVoice(jobId: string, language: UiLanguage): Promise<VoiceContract> {
+    const storedKarigar =
+      typeof window !== "undefined" ? Number(window.localStorage.getItem("swarnasetu_karigar_id") || "1") : 1;
+    const karigarActor: { role: "jeweller" | "karigar"; id: number } = {
+      role: "karigar",
+      id: storedKarigar,
+    };
+
     if (language === "EN") {
-      const storedKarigar =
-        typeof window !== "undefined" ? Number(window.localStorage.getItem("swarnasetu_karigar_id") || "1") : 1;
-      const job = await request<Job>(`/api/jobs/${jobId}`, {}, { role: "karigar", id: storedKarigar });
+      const job = await request<Job>(`/api/jobs/${jobId}`, {}, karigarActor);
       const script = `${job.jeweller_name ?? "Lakshmi Jewellers"} issued ${job.issued_weight_g} g of ${job.purity_karat} gold for ${job.ornament_type} with ${job.agreed_ghat_pct}% ghat (${job.agreed_ghat_g} g). Say "Yes" or tap Confirm to accept.`;
       return {
         language: "en",
@@ -240,20 +257,16 @@ const liveClient: ApiClient = {
         script_sha256: `en-${job.id}`,
       };
     }
-    try {
-      const voice = await request<VoiceContract>(
-        `/api/jobs/${jobId}/voice?lang=${language.toLowerCase()}`,
-      );
-      return {
-        ...voice,
-        audio_url: absolutiseMediaUrl(voice.audio_url),
-      };
-    } catch (err) {
-      if (err instanceof ApiError && (err.status === 404 || err.status === 405)) {
-        return mockClient.getVoice(jobId, language);
-      }
-      throw err;
-    }
+
+    const voice = await request<VoiceContract>(
+      `/api/jobs/${jobId}/voice?lang=${language.toLowerCase()}`,
+      {},
+      karigarActor,
+    );
+    return {
+      ...voice,
+      audio_url: absolutiseMediaUrl(voice.audio_url),
+    };
   },
 
   async confirmJob(id: string, body) {
@@ -338,6 +351,46 @@ const liveClient: ApiClient = {
   async getKarigarLedger(id: number) {
     return request<LedgerEventOut[]>(`/api/karigars/${id}/ledger`, {}, { role: "karigar", id });
   },
+
+  async investigateJob(jobId: string, actorRole: "jeweller" | "karigar"): Promise<AgentRun> {
+    const storedKarigar =
+      typeof window !== "undefined" ? Number(window.localStorage.getItem("swarnasetu_karigar_id") || "1") : 1;
+    const actor: { role: "jeweller" | "karigar"; id: number } =
+      actorRole === "jeweller" ? { role: "jeweller", id: 1 } : { role: "karigar", id: storedKarigar };
+    return request<AgentRun>(`/api/jobs/${jobId}/investigate`, { method: "POST" }, actor);
+  },
+
+  async listAgentRuns(jobId: string, actorRole: "jeweller" | "karigar"): Promise<AgentRun[]> {
+    const storedKarigar =
+      typeof window !== "undefined" ? Number(window.localStorage.getItem("swarnasetu_karigar_id") || "1") : 1;
+    const actor: { role: "jeweller" | "karigar"; id: number } =
+      actorRole === "jeweller" ? { role: "jeweller", id: 1 } : { role: "karigar", id: storedKarigar };
+    try {
+      return await request<AgentRun[]>(`/api/jobs/${jobId}/agent-runs`, {}, actor);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        return [];
+      }
+      throw err;
+    }
+  },
+
+  async uploadJobEvidence(
+    jobId: string,
+    image: Blob,
+    kind: "return_scale" | "scrap_scale",
+    actorRole: "jeweller" | "karigar",
+  ): Promise<EvidenceItem> {
+    const storedKarigar =
+      typeof window !== "undefined" ? Number(window.localStorage.getItem("swarnasetu_karigar_id") || "1") : 1;
+    const actor: { role: "jeweller" | "karigar"; id: number } =
+      actorRole === "jeweller" ? { role: "jeweller", id: 1 } : { role: "karigar", id: storedKarigar };
+    const form = new FormData();
+    form.append("file", image, `${kind}.jpg`);
+    form.append("kind", kind);
+    const res = await request<EvidenceItem>(`/api/jobs/${jobId}/evidence`, { method: "POST", body: form }, actor);
+    return { ...res, url: absolutiseMediaUrl(res.url) };
+  },
 };
 
 export function isMockMode(): boolean {
@@ -385,4 +438,8 @@ export const api: ApiClient = {
   listKarigars: () => getClient().listKarigars(),
   getKarigar: (id) => getClient().getKarigar(id),
   getKarigarLedger: (id) => getClient().getKarigarLedger(id),
+  investigateJob: (jobId, actorRole) => getClient().investigateJob(jobId, actorRole),
+  listAgentRuns: (jobId, actorRole) => getClient().listAgentRuns(jobId, actorRole),
+  uploadJobEvidence: (jobId, image, kind, actorRole) =>
+    getClient().uploadJobEvidence(jobId, image, kind, actorRole),
 };

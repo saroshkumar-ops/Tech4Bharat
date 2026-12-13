@@ -1,6 +1,8 @@
 import { classifyVariance, diffMg, formatGrams, parseGrams, previewGhatMg, sumMg, type Milligrams } from "@/lib/mg";
 import type {
+  AgentRun,
   CraftType,
+  EvidenceItem,
   IssueJobRequest,
   Job,
   KarigarProfile,
@@ -190,6 +192,9 @@ const ledgerStore: LedgerEventOut[] = [
     created_at: new Date(Date.now() - 11 * 3600 * 1000).toISOString(),
   },
 ];
+
+let evidenceStore: Record<string, EvidenceItem[]> = {};
+let agentRunsStore: Record<string, AgentRun[]> = {};
 
 function pseudoHash(seed: string): string {
   let acc = 2166136261;
@@ -399,11 +404,22 @@ export const mockClient = {
             variance_g: varianceG,
             status: isBalanced ? "PENDING_SETTLEMENT_APPROVAL" : "DISPUTE_FLAGGED",
             milestone: "READY",
-            jeweller_approved_at: isBalanced ? now : null,
+            return_revision: (item.return_revision ?? 0) + 1,
+            jeweller_approved_at: null,
+            karigar_approved_at: null,
+            settlement_hash: null,
             updated_at: now,
           }
         : item,
     );
+
+    // Mark prior agent runs on this job as STALE when a new return revision is submitted.
+    if (agentRunsStore[id]?.length) {
+      agentRunsStore = {
+        ...agentRunsStore,
+        [id]: agentRunsStore[id].map((r) => ({ ...r, status: "STALE" })),
+      };
+    }
 
     const deficitMg = Math.abs(varianceMg);
     return {
@@ -479,5 +495,167 @@ export const mockClient = {
     await delay(180);
     const karigarJobIds = new Set(jobsStore.filter((j) => j.karigar_id === id).map((j) => j.id));
     return ledgerStore.filter((ev) => karigarJobIds.has(ev.job_id));
+  },
+
+  async investigateJob(jobId: string, actorRole: "jeweller" | "karigar"): Promise<AgentRun> {
+    await delay(650);
+    const job = await this.getJob(jobId);
+    const now = new Date().toISOString();
+    const evidence = evidenceStore[jobId] ?? [];
+    const hasReturnPhoto = evidence.some((e) => e.kind === "return_scale");
+    const rev = job.return_revision ?? 1;
+    const varianceG = job.variance_g ?? "0.031";
+    const runId = `mock-run-${jobId.slice(-6)}-r${rev}-${(agentRunsStore[jobId]?.length ?? 0) + 1}`;
+
+    if (!hasReturnPhoto) {
+      const waitingRun: AgentRun = {
+        run_id: runId,
+        job_id: jobId,
+        snapshot_version: rev,
+        trigger: "RETURN_DISCREPANCY",
+        status: "WAITING_FOR_EVIDENCE",
+        is_mock_simulation: true,
+        facts: [
+          {
+            code: "RECORDED_VARIANCE",
+            label: "Recorded discrepancy",
+            value: varianceG,
+            unit: "g",
+            source_ref: "reconcile_return",
+            verified: true,
+          },
+          {
+            code: "RETURN_EVIDENCE",
+            label: "Return scale photo",
+            value: "Missing",
+            source_ref: "list_evidence",
+            verified: true,
+          },
+        ],
+        hypotheses: [
+          {
+            code: "MEASUREMENT_NEEDS_VERIFICATION",
+            description: "Return scale reading cannot be cross-checked without a scale photo.",
+            state: "UNVERIFIED",
+            evidence_refs: [],
+          },
+        ],
+        tool_calls: [
+          { step: 1, tool_name: "get_job_snapshot", observation: `Loaded revision ${rev} (${job.issued_weight_g} g issued).`, recorded_at: now },
+          { step: 2, tool_name: "reconcile_return", observation: `Variance ${varianceG} g exceeds ±0.005 g tolerance.`, recorded_at: now },
+          { step: 3, tool_name: "list_evidence", observation: "0 return-scale photos attached.", recorded_at: now },
+          { step: 4, tool_name: "request_evidence", observation: "Requested return-scale photo before making a recommendation.", recorded_at: now },
+        ],
+        simulated_reconciliation: null,
+        next_action: {
+          type: "REQUEST_EVIDENCE",
+          recipient_role: "both",
+          reason_code: "RETURN_PHOTO_MISSING",
+          message: "Upload a clear return-scale photo so the reading can be verified before re-weighing.",
+        },
+        human_approval_required: true,
+        summary: `A ${varianceG} g discrepancy is recorded, but no return-scale photo is attached yet. Upload a clear scale photo to continue.`,
+        evidence_items: evidence,
+        created_at: now,
+      };
+      agentRunsStore = { ...agentRunsStore, [jobId]: [waitingRun, ...(agentRunsStore[jobId] ?? [])] };
+      return waitingRun;
+    }
+
+    // Contrasting Path A: Conflicting return photo -> OCR candidate + simulated what-if 0.000g
+    const simResult: SettlementResult = {
+      issued_g: job.issued_weight_g,
+      ornament_g: "50.150",
+      scrap_g: "2.201",
+      agreed_ghat_g: job.agreed_ghat_g,
+      variance_g: "0.000",
+      status: "BALANCED",
+      deficit_mg: 0,
+      message: "Simulated what-if balance: 0.000 g variance (candidate values only — not saved).",
+    };
+
+    const completedRun: AgentRun = {
+      run_id: runId,
+      job_id: jobId,
+      snapshot_version: rev,
+      trigger: evidence.length > 0 ? "EVIDENCE_UPLOADED" : "RETURN_DISCREPANCY",
+      status: "COMPLETED",
+      is_mock_simulation: true,
+      facts: [
+        {
+          code: "RECORDED_ORNAMENT",
+          label: "Submitted ornament weight",
+          value: job.returned_ornament_g ?? "50.120",
+          unit: "g",
+          source_ref: "reconcile_return",
+          verified: true,
+        },
+        {
+          code: "CANDIDATE_PHOTO_READING",
+          label: "Candidate reading from return photo",
+          value: "50.150 g ornament / 2.201 g scrap",
+          source_ref: evidence[0]?.evidence_id ?? "return_scale",
+          verified: false,
+        },
+      ],
+      hypotheses: [
+        {
+          code: "TRANSCRIPTION_MISMATCH",
+          description: "Submitted return weights differ by 31 mg from the candidate scale photo reading.",
+          state: "SUPPORTED",
+          evidence_refs: evidence.map((e) => e.evidence_id),
+        },
+      ],
+      tool_calls: [
+        { step: 1, tool_name: "get_job_snapshot", observation: `Loaded revision ${rev} (initiated by ${actorRole}).`, recorded_at: now },
+        { step: 2, tool_name: "reconcile_return", observation: `Recorded variance ${varianceG} g.`, recorded_at: now },
+        { step: 3, tool_name: "extract_scale_reading", observation: "Candidate reading from return photo: 50.150 g ornament, 2.201 g scrap.", recorded_at: now },
+        { step: 4, tool_name: "simulate_reconciliation", observation: "What-if simulation with candidate weights gives 0.000 g variance.", recorded_at: now },
+        { step: 5, tool_name: "finish_recommendation", observation: "Recommended joint evidence review and corrected return submission.", recorded_at: now },
+      ],
+      simulated_reconciliation: simResult,
+      next_action: {
+        type: "REVIEW_AND_RESUBMIT",
+        recipient_role: "both",
+        reason_code: "CONFLICTING_SCALE_EVIDENCE",
+        message: "Both parties should verify the return scale photo. If confirmed, the jeweller can submit a corrected return.",
+      },
+      human_approval_required: true,
+      summary: "Candidate readings from the return scale photo (50.150 g ornament + 2.201 g scrap) balance to 0.000 g variance. Review the photo together and submit a corrected return if accurate.",
+      evidence_items: evidence,
+      created_at: now,
+    };
+
+    agentRunsStore = { ...agentRunsStore, [jobId]: [completedRun, ...(agentRunsStore[jobId] ?? [])] };
+    return completedRun;
+  },
+
+  async listAgentRuns(jobId: string, actorRole: "jeweller" | "karigar"): Promise<AgentRun[]> {
+    void actorRole;
+    await delay(140);
+    return agentRunsStore[jobId] ?? [];
+  },
+
+  async uploadJobEvidence(
+    jobId: string,
+    image: Blob,
+    kind: "return_scale" | "scrap_scale",
+    actorRole: "jeweller" | "karigar",
+  ): Promise<EvidenceItem> {
+    await delay(280);
+    const now = new Date().toISOString();
+    const job = await this.getJob(jobId);
+    const existing = evidenceStore[jobId] ?? [];
+    const item: EvidenceItem = {
+      evidence_id: `ev-${existing.length + 1}-${Date.now()}`,
+      kind,
+      url: "/demo/scale-54250.svg",
+      digest: pseudoHash(`${jobId}|${kind}|${image.size}|${now}`),
+      uploader_role: actorRole,
+      revision: job.return_revision ?? 1,
+      uploaded_at: now,
+    };
+    evidenceStore = { ...evidenceStore, [jobId]: [item, ...existing] };
+    return item;
   },
 };
