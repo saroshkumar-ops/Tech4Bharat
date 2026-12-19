@@ -340,7 +340,7 @@ class GeminiAgentProvider:
             f"Observations JSON:\n{json.dumps(observations, default=str)}\n\n"
             "Return ONLY a single JSON object matching AgentDecision."
         )
-        timeout_ms = max(1000, int(timeout_s * 1000))
+        timeout_ms = max(10000, int(timeout_s * 1000))
         http_opts = types.HttpOptions(timeout=timeout_ms)
         client = genai.Client(api_key=self.api_key, http_options=http_opts)
         try:

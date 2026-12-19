@@ -43,7 +43,7 @@ from app.db.database import AgentRunRecord, EvidenceRecord, JobOrder
 
 MAX_TOOL_STEPS = 8
 MAX_TRANSIENT_RETRIES = 1
-DEFAULT_AGENT_TIMEOUT_S = 20.0
+DEFAULT_AGENT_TIMEOUT_S = 45.0
 
 
 def _utc_now(now: datetime | None = None) -> datetime:
